@@ -1,0 +1,121 @@
+--- a/web/replay-file.js
++++ b/web/replay-file.js
+@@ -14,6 +14,8 @@
+ export const REPLAY_PACKAGE = 'guandan-replay';
+ export const REPLAY_VERSION = '0.1.0';
+ export const CHECKSUM_ALGORITHM = 'fnv1a32-json';
++// formatVersion=1 的完整性字段必填；缺失即拒绝，不允许用「字段不存在就跳过校验」绕过
++export const REQUIRED_INTEGRITY_FIELDS = ['eventCount', 'eventsChecksum', 'checksumAlgorithm'];
+ 
+ // 阶段1 状态机 emit 的全部事件类型
+ export const EVENT_TYPES = new Set([
+@@ -100,7 +102,9 @@
+ 
+ export const serializeReplayFile = (data) => JSON.stringify(data, null, 2);
+ 
+-// 上传校验：结构 + seq 连续 + 元数据一致 + 校验和一致，拒绝被改动的文件
++// 上传校验：必填完整性字段存在性 + 结构 + seq 连续 + 元数据一致 + 校验和一致。
++// N-01 修复：formatVersion=1 下三个完整性字段必填且先校验存在性，之后无条件比对，
++// 不再用 `data.eventsChecksum !== undefined` 之类的条件跳过完整性校验。
+ export function parseReplayFile(text) {
+   let data;
+   try {
+@@ -114,17 +118,25 @@
+   if (!data.source || data.source.package !== SOURCE_PACKAGE || data.source.version !== SOURCE_VERSION) {
+     throw new Error('来源包/版本不匹配');
+   }
++  // 先校验存在性：任何一个缺失/为 null/undefined 立即拒绝
++  for (const key of REQUIRED_INTEGRITY_FIELDS) {
++    if (!Object.prototype.hasOwnProperty.call(data, key) || data[key] === undefined || data[key] === null) {
++      throw new Error(`缺少必填完整性字段 ${key}（formatVersion=1 要求 ${REQUIRED_INTEGRITY_FIELDS.join(' / ')} 全部存在）`);
++    }
++  }
++  if (!Number.isInteger(data.eventCount) || data.eventCount < 1) throw new Error('eventCount 必须为正整数');
++  if (typeof data.eventsChecksum !== 'string' || !/^[0-9a-f]{8}$/.test(data.eventsChecksum)) {
++    throw new Error('eventsChecksum 必须是 8 位十六进制字符串');
++  }
++  if (data.checksumAlgorithm !== CHECKSUM_ALGORITHM) throw new Error(`未知校验和算法：${data.checksumAlgorithm}`);
++
+   const validation = validateEvents(data.events);
+-  if (data.eventCount !== undefined && data.eventCount !== validation.eventCount) {
++  // 无条件比对，不依赖字段是否存在
++  if (data.eventCount !== validation.eventCount) {
+     throw new Error(`事件数不符：元数据 ${data.eventCount}，实际 ${validation.eventCount}`);
+   }
+-  if (data.eventsChecksum !== undefined) {
+-    if (data.checksumAlgorithm !== undefined && data.checksumAlgorithm !== CHECKSUM_ALGORITHM) {
+-      throw new Error(`未知校验和算法：${data.checksumAlgorithm}`);
+-    }
+-    if (data.eventsChecksum !== validation.checksum) {
+-      throw new Error(`校验和不匹配（${data.eventsChecksum} != ${validation.checksum}），文件可能被修改`);
+-    }
++  if (data.eventsChecksum !== validation.checksum) {
++    throw new Error(`校验和不匹配（${data.eventsChecksum} != ${validation.checksum}），文件可能被修改`);
+   }
+   return {
+     data,
+--- a/web/app.js
++++ b/web/app.js
+@@ -34,10 +34,9 @@
+   el('log').innerHTML = '';
+   el('round-panel').hidden = true;
+   el('match-panel').hidden = true;
+-  el('replay-panel').hidden = true;
++  clearReplayPanel();
+   el('replay-file-status').textContent = '';
+   el('hint').textContent = '';
+-  replaySession = null;
+   render();
+   schedule();
+ }
+@@ -245,13 +244,33 @@
+ 
+ // ---------------- GCI-9：上传文件复盘 ----------------
+ 
++// E-02：上传失败时关闭并清空先前合法载入的陈旧面板，避免「已拒绝但旧复盘还挂着」
++function clearReplayPanel() {
++  replaySession = null;
++  el('replay-panel').hidden = true;
++  el('replay-meta').textContent = '';
++  el('replay-frame').textContent = '';
++  el('replay-frame-label').textContent = '';
++  el('replay-reveal').textContent = '';
++  el('review-markdown').textContent = '';
++  el('review-summary').textContent = '';
++  el('replay-round').innerHTML = '';
++  el('review-round').innerHTML = '';
++  el('replay-trick').innerHTML = '';
++}
++
+ async function uploadReplayFile() {
+   const file = el('replay-file-input').files?.[0];
+-  if (!file) { el('replay-file-status').textContent = '请先选择 .json 复盘文件'; return null; }
++  if (!file) {
++    clearReplayPanel();
++    el('replay-file-status').textContent = '请先选择 .json 复盘文件';
++    return null;
++  }
+   let text;
+   try {
+     text = await file.text();
+   } catch (err) {
++    clearReplayPanel();
+     el('replay-file-status').textContent = `读取文件失败：${err.message}`;
+     return null;
+   }
+@@ -259,6 +278,7 @@
+   try {
+     parsed = parseReplayFile(text);
+   } catch (err) {
++    clearReplayPanel();
+     el('replay-file-status').textContent = `校验失败：${err.message}`;
+     return null;
+   }
+@@ -266,6 +286,7 @@
+   try {
+     session = buildReplaySession(parsed.events);
+   } catch (err) {
++    clearReplayPanel();
+     el('replay-file-status').textContent = `复盘包处理失败：${err.message}`;
+     return null;
+   }

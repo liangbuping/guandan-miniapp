@@ -13,6 +13,8 @@
 | `packages/guandan-engine.zip` | 20135 | `1e813b6729df0b5043ac35903f9773b1eb4dd059c92ce012694a214b5e5e8909` | 阶段0/1 基线：规则引擎 + 24 条牌例 |
 | `packages/guandan-stage2-3.zip` | 39067 | `726704c6c3276e4bb8944cc3e7f7c225cd6550e406e260d4090f775b336777b0` | 阶段2/3：三档人机 + 浏览器牌桌，37 条测试 |
 | `packages/guandan-replay.zip` | 47193 | `7007c770e012580cf7cd362701c09947cfc4375c8c10e1a09d84784b6ff88f5b` | 阶段4/5：逐步复盘 + 规则点评，42 条测试 |
+| `packages/guandan-gci9.zip` | 113085 | `82b20a68043ff33166d2a2645e920be51f205bac3f733c90844811ba69728b5f` | 第一期收口：终局下载复盘文件 + 上传文件复盘（47 条测试） |
+| `packages/guandan-gci9-n01.zip` | 115978 | `abc91d8408e0cd6c58e33c655fcc77ec0e8ef0b05020bf0ab0b761dc001d1fa0` | N-01 修复补丁包：完整性字段必填 + E-02（51 条测试，最终版） |
 
 ## 文档
 
@@ -24,18 +26,30 @@
 | `docs/GCI-8-合规复核.md` | 19613 | `67d415345bdbd78c0dc11c1dd5cf1093d13fd14fad5edd0621c1a2c5b4f2af74` | 规则原文复核 + 合规清单 |
 | `docs/REVIEW_SAMPLE.md` | 24942 | `8bf74d8eec6796ded1dc53aa23927f14da689e8488f775fe4f8e8d33c1170422` | 复盘/点评可读样例 |
 | `docs/stage2-3-验证结果.txt` | 2992 | `696df219d358cda9499a0f38d8bcc1855304141cd1d9ad416e9d67c133eb2943` | npm test 与三档整场冒烟输出 |
+| `docs/GCI-7-验收报告-最终收口.md` | 14319 | `cdcef59f486074155108607ae75f8812d371dbb17280c590b5cd4f77f85c72ea` | GCI-7 验收报告最终收口版 |
+| `docs/verify-ui08.mjs` | 21556 | `92d94ecf9c70a73570accec3ad6422395dd7858ce8a03868b93f138b00bfc4e8` | QA 独立 UI-08 复验脚本（22 项，未改一字） |
+| `docs/n01-results.txt` | 20197 | `67ead3e7e2a39c592b43f99445ac232b1111e03a2403fe182089f03a32bb8300` | N-01 修复完整测试输出与复现命令 |
+| `docs/n01-changes.diff` | 5065 | `ec4f915ff7e25f2aeccbe28323fd796147f902e66cb1e5820ec934bce0ba7d97` | N-01 修复两处改动精确 diff |
+| `docs/gci9-results.txt` | 13432 | `d9d28e8aa39cab6308de859c795a3738a6fc0206c2562ec0b33d481d536fb1ee` | GCI-9 完整测试输出与复现命令 |
 
 ## 演进关系（口径零回退）
 - `guandan-engine.zip`：阶段0/1 基线，24 条牌例测试全绿。
 - `guandan-stage2-3.zip`：在基线上追加三档人机与浏览器牌桌，37 条测试；normal 档逐值复刻基线（8副/758决策/987事件），规则引擎 4 个文件与 RULES.md 逐字节未改。
 - `guandan-replay.zip`：消费 `GuandanMatch.events` 做逐步复盘与规则点评，42 条测试；引擎 5 个文件与 24 条基线保持字节不变。
+- `guandan-gci9.zip`：客户裁决后补「终局下载复盘文件 → 上传文件复盘」两入口，47 条测试；仅新增/改动 web 层与测试，规则代码与 24 条基线仍字节不变。
+- `guandan-gci9-n01.zip`：**最终版**，修 N-01（完整性字段改为必填并先校验存在性）与 E-02（失败时清空陈旧面板），相对 GCI-9 仅 3 个文件变化、其余 41 个逐字节不变；51 条测试。
 
 ## 待裁决（不阻塞归档，影响文档标注与上线前对齐）
 GCI-8 复核发现 6 条口径中 2 条与 2022《竞技掼蛋竞赛规则（试行）》原文有出入：
 口径3「过 A 必须双上游」、口径5「首副持红心级牌者先出」。两条均不改开发基线、无需返工，
 但需客户裁决文档标注；若口径变更，须同步更新牌例基线与 GCI-7 用例。详见 `docs/GCI-8-合规复核.md`。
 
-## 验收
-GCI-7 全量回归（43 条用例）尚未执行，待软件测试基于本归档包产出验收报告。
+## 验收（第一期内部验收已收口）
+- GCI-7 第一轮 43 条用例：39 PASS · 3 PASS\* · 1 PARTIAL · 0 FAIL；三包回归 24/24、37/37、42/42，独立跨包 E2E 14/14，出口判定「通过」。
+- 客户裁决：不做单页一键闭环，改为「终局下载复盘文件 → 上传文件复盘」；GCI-9 实现两入口，UI-08 由 P0 硬性条件改列口径变更 / 非阻断登记。
+- QA 独立复验 UI-08：修复前 21/22（N-01 P1），按项目经理裁定 (a) 修复后 `verify-ui08.mjs` **22/22 PASS, 0 FAIL**；C-15/C-16 绕过被拒、14 类篡改仍 14/14 被拒且面板隐藏、REG 门禁 11/11 与 18/18、EXIT-06 范围未扩。
+- 项目经理复核：解压实跑 `npm test` 51/51、`replay` 42/42，并逐字复跑 QA 的 `verify-ui08.mjs` 22/22；补丁包相对 GCI-9 仅 `test/n01.test.js` 新增、`web/app.js` 与 `web/replay-file.js` 改动，其余 41 文件字节不变。
+- **GCI-7 出口判定：通过（第一期内部验收）**；UI-08 转「通过」，D-02 / N-01 / E-02 均已收口。
+- 仍挂起（不阻塞关期）：D-01 真机浏览器渲染人工确认、D-03 `chooseCombo` 的 `rng = Math.random` 默认值、口径 3/5 裁决、合规边界、第二期单页一键闭环。
 
 来源：HiFox 任务 GCI-2 会话产物；归档分支 `hifox-agent/xiang-mu-jing-li/GCI-2`。

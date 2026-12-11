@@ -1,0 +1,360 @@
+==========================================================
+ GCI-9 验证结果：终局下载复盘文件 + 上传文件复盘
+==========================================================
+
+环境： v22.22.0 / 零依赖 ES module / Windows 11
+取包：hifox attachment download 01a25f4c-6917-737a-b044-31d3c9eba35b (stage2-3)
+      hifox attachment download 01a25f5e-0be5-74f5-b4d3-354c712c0674 (replay)
+归档基线：main@4afa4a4（本 run 未调用 repo checkout，按要求直接用附件）
+
+----- 1) REG 门禁：禁止改动的文件逐字节比对（对 stage2-3 附件包）-----
+  一致  RULES.md
+  一致  engine/cards.js
+  一致  engine/combos.js
+  一致  engine/rules.js
+  一致  engine/game.js
+  一致  engine/ai.js
+  一致  test/combos.test.js
+  一致  test/match.test.js
+  一致  web/controller.js
+  一致  serve.js
+  一致  demo.js
+  replay/ 为 replay 附件包原样副本：18/18 文件一致
+
+----- 2) npm test 完整输出（stage2-3 37 条 + GCI-9 新增 10 条）-----
+
+> guandan-stage2-3@0.3.0 test
+> node --test test/*.test.js
+
+TAP version 13
+# Subtest: 三档档案：权重分明，normal 与阶段 1 基线逐值一致
+ok 1 - 三档档案：权重分明，normal 与阶段 1 基线逐值一致
+  ---
+  duration_ms: 1.981
+  type: 'test'
+  ...
+# Subtest: normal 档与基线逐值等价（多种局面、带随机噪声）
+ok 2 - normal 档与基线逐值等价（多种局面、带随机噪声）
+  ---
+  duration_ms: 12.2919
+  type: 'test'
+  ...
+# Subtest: 保留大牌：同一手牌，困难档出小单张，简单档把炸弹当便宜牌丢
+ok 3 - 保留大牌：同一手牌，困难档出小单张，简单档把炸弹当便宜牌丢
+  ---
+  duration_ms: 1.503
+  type: 'test'
+  ...
+# Subtest: 困难档不为一手小牌动用炸弹而选择过牌；对手将走完时愿意拦截
+ok 4 - 困难档不为一手小牌动用炸弹而选择过牌；对手将走完时愿意拦截
+  ---
+  duration_ms: 0.654
+  type: 'test'
+  ...
+# Subtest: 不压队友：普通压制一律过牌，但能一把走完时照常出去
+ok 5 - 不压队友：普通压制一律过牌，但能一把走完时照常出去
+  ---
+  duration_ms: 1.64
+  type: 'test'
+  ...
+# Subtest: 确定性：相同随机序列得到相同选择
+ok 6 - 确定性：相同随机序列得到相同选择
+  ---
+  duration_ms: 0.7724
+  type: 'test'
+  ...
+# Subtest: 三档各能打完整场：动作日志自洽、牌不丢不重
+ok 7 - 三档各能打完整场：动作日志自洽、牌不丢不重
+  ---
+  duration_ms: 1477.4267
+  type: 'test'
+  ...
+# Subtest: 牌堆：两副 108 张，级牌与大小王数量正确
+ok 8 - 牌堆：两副 108 张，级牌与大小王数量正确
+  ---
+  duration_ms: 2.6667
+  type: 'test'
+  ...
+# Subtest: 口径 1：逢人配单出只算级牌，大于 A、小于小王
+ok 9 - 口径 1：逢人配单出只算级牌，大于 A、小于小王
+  ---
+  duration_ms: 0.9706
+  type: 'test'
+  ...
+# Subtest: 基本牌型识别
+ok 10 - 基本牌型识别
+  ---
+  duration_ms: 1.7168
+  type: 'test'
+  ...
+# Subtest: A 在连续牌型里可作小也可作大
+ok 11 - A 在连续牌型里可作小也可作大
+  ---
+  duration_ms: 0.5141
+  type: 'test'
+  ...
+# Subtest: 口径 2：级牌按牌面点数参加连续，不抬高
+ok 12 - 口径 2：级牌按牌面点数参加连续，不抬高
+  ---
+  duration_ms: 0.3948
+  type: 'test'
+  ...
+# Subtest: 压制：普通牌型互不压制，炸弹可压普通牌型
+ok 13 - 压制：普通牌型互不压制，炸弹可压普通牌型
+  ---
+  duration_ms: 0.2559
+  type: 'test'
+  ...
+# Subtest: 压制：同花顺大于五炸及以下、小于六炸及以上，四王最大
+ok 14 - 压制：同花顺大于五炸及以下、小于六炸及以上，四王最大
+  ---
+  duration_ms: 0.3373
+  type: 'test'
+  ...
+# Subtest: 压制：炸弹同张数比点数，级牌炸弹最大；三带二只比三张
+ok 15 - 压制：炸弹同张数比点数，级牌炸弹最大；三带二只比三张
+  ---
+  duration_ms: 0.2283
+  type: 'test'
+  ...
+# Subtest: 逢人配：补顺子时可同时解释为同花顺，界面可选牌型
+ok 16 - 逢人配：补顺子时可同时解释为同花顺，界面可选牌型
+  ---
+  duration_ms: 2.2525
+  type: 'test'
+  ...
+# Subtest: 逢人配：可补炸弹，但不能配大小王
+ok 17 - 逢人配：可补炸弹，但不能配大小王
+  ---
+  duration_ms: 2.849
+  type: 'test'
+  ...
+# Subtest: 枚举：任意手牌枚举出的牌都在手牌里且互不重复
+ok 18 - 枚举：任意手牌枚举出的牌都在手牌里且互不重复
+  ---
+  duration_ms: 3.0351
+  type: 'test'
+  ...
+# Subtest: 静态服务能送达 GCI-9 新增的复盘文件层与 replay 包（浏览器可直接 import）
+ok 19 - 静态服务能送达 GCI-9 新增的复盘文件层与 replay 包（浏览器可直接 import）
+  ---
+  duration_ms: 167.867
+  type: 'test'
+  ...
+# Subtest: 两个入口已接线：下载 / 上传 / 复盘面板 / Markdown 容器
+ok 20 - 两个入口已接线：下载 / 上传 / 复盘面板 / Markdown 容器
+  ---
+  duration_ms: 20.1969
+  type: 'test'
+  ...
+# Subtest: 下载入口产出合法复盘文件：元数据、校验和、内容 == 原始 events
+ok 21 - 下载入口产出合法复盘文件：元数据、校验和、内容 == 原始 events
+  ---
+  duration_ms: 1.692
+  type: 'test'
+  ...
+# Subtest: 上传入口：校验后展示逐步复盘与 renderReviewMarkdown 输出，导航可用
+ok 22 - 上传入口：校验后展示逐步复盘与 renderReviewMarkdown 输出，导航可用
+  ---
+  duration_ms: 888.1659
+  type: 'test'
+  ...
+# Subtest: 上传入口拒绝被篡改的文件，且不打开复盘面板
+ok 23 - 上传入口拒绝被篡改的文件，且不打开复盘面板
+  ---
+  duration_ms: 122.2933
+  type: 'test'
+  ...
+# Subtest: 口径 3：过 A 必须双上游，打 A 失败不退级
+ok 24 - 口径 3：过 A 必须双上游，打 A 失败不退级
+  ---
+  duration_ms: 3.3454
+  type: 'test'
+  ...
+# Subtest: 升级：不超过 A，庄家方为头游所在方
+ok 25 - 升级：不超过 A，庄家方为头游所在方
+  ---
+  duration_ms: 0.2786
+  type: 'test'
+  ...
+# Subtest: 口径 6：还牌只能是 2 到 10、非级牌非逢人配非王，且不是刚收到的贡牌
+ok 26 - 口径 6：还牌只能是 2 到 10、非级牌非逢人配非王，且不是刚收到的贡牌
+  ---
+  duration_ms: 1.0176
+  type: 'test'
+  ...
+# Subtest: 进贡：贡最大的非逢人配牌；进贡方持两张大王则抗贡
+ok 27 - 进贡：贡最大的非逢人配牌；进贡方持两张大王则抗贡
+  ---
+  duration_ms: 0.6306
+  type: 'test'
+  ...
+# Subtest: 双下游：两人都贡，较大的给头游，较小的给二游
+ok 28 - 双下游：两人都贡，较大的给头游，较小的给二游
+  ---
+  duration_ms: 0.4367
+  type: 'test'
+  ...
+# Subtest: 口径 5：第一副由先抓到红心级牌的人先出
+ok 29 - 口径 5：第一副由先抓到红心级牌的人先出
+  ---
+  duration_ms: 3.028
+  type: 'test'
+  ...
+# Subtest: 三个种子能打完整场：动作日志自洽、每副牌不丢不重
+ok 30 - 三个种子能打完整场：动作日志自洽、每副牌不丢不重
+  ---
+  duration_ms: 641.7375
+  type: 'test'
+  ...
+# Subtest: 口径 4：只在手牌跨到 10 张及以下时报牌
+ok 31 - 口径 4：只在手牌跨到 10 张及以下时报牌
+  ---
+  duration_ms: 150.3502
+  type: 'test'
+  ...
+# Subtest: 口径 6（全场）：每一张还牌都符合口径，进贡还贡成对
+ok 32 - 口径 6（全场）：每一张还牌都符合口径，进贡还贡成对
+  ---
+  duration_ms: 98.2027
+  type: 'test'
+  ...
+# Subtest: 升级、庄家方与级牌在整场里连续一致
+ok 33 - 升级、庄家方与级牌在整场里连续一致
+  ---
+  duration_ms: 89.2093
+  type: 'test'
+  ...
+# Subtest: 接风：出完者的对家接风，日志里有明确事件
+ok 34 - 接风：出完者的对家接风，日志里有明确事件
+  ---
+  duration_ms: 136.6336
+  type: 'test'
+  ...
+# Subtest: 界面可选牌型：同一手牌可指定「顺子」或「同花顺」出
+ok 35 - 界面可选牌型：同一手牌可指定「顺子」或「同花顺」出
+  ---
+  duration_ms: 0.697
+  type: 'test'
+  ...
+# Subtest: 动作日志足以还原一副的起手牌与每一步
+ok 36 - 动作日志足以还原一副的起手牌与每一步
+  ---
+  duration_ms: 65.6807
+  type: 'test'
+  ...
+# Subtest: 下载内容 == 原始 events：三档整场，元数据齐全且可确定性复现
+ok 37 - 下载内容 == 原始 events：三档整场，元数据齐全且可确定性复现
+  ---
+  duration_ms: 690.7465
+  type: 'test'
+  ...
+# Subtest: 上传校验：拒绝非法 JSON / 格式 / 版本 / 来源 / seq 断裂 / 未知类型 / 事件数不符 / 篡改
+ok 38 - 上传校验：拒绝非法 JSON / 格式 / 版本 / 来源 / seq 断裂 / 未知类型 / 事件数不符 / 篡改
+  ---
+  duration_ms: 138.0628
+  type: 'test'
+  ...
+# Subtest: validateEvents 自检给出守恒计数，且与 replay 包分副结果一致
+ok 39 - validateEvents 自检给出守恒计数，且与 replay 包分副结果一致
+  ---
+  duration_ms: 429.0826
+  type: 'test'
+  ...
+# Subtest: 上传后交给 replay 包：逐步回放、规则点评、Markdown 均可复现
+ok 40 - 上传后交给 replay 包：逐步回放、规则点评、Markdown 均可复现
+  ---
+  duration_ms: 916.0814
+  type: 'test'
+  ...
+# Subtest: 跨包完整闭环：下载文件文本 → 上传解析 → 回放全部帧 → 点评逐字节一致
+ok 41 - 跨包完整闭环：下载文件文本 → 上传解析 → 回放全部帧 → 点评逐字节一致
+  ---
+  duration_ms: 212.819
+  type: 'test'
+  ...
+# Subtest: 静态服务把 index.html 与 ES module 正确送达浏览器
+ok 42 - 静态服务把 index.html 与 ES module 正确送达浏览器
+  ---
+  duration_ms: 162.9613
+  type: 'test'
+  ...
+# Subtest: 控制器在无 DOM 环境驱动「1 人 + 3 AI」打完整场（三档各一次）
+ok 43 - 控制器在无 DOM 环境驱动「1 人 + 3 AI」打完整场（三档各一次）
+  ---
+  duration_ms: 665.7987
+  type: 'test'
+  ...
+# Subtest: 控制器暴露进贡/还贡、报牌、接风、升级等全部事件，界面可直接消费
+ok 44 - 控制器暴露进贡/还贡、报牌、接风、升级等全部事件，界面可直接消费
+  ---
+  duration_ms: 151.7223
+  type: 'test'
+  ...
+# Subtest: 逢人配多牌型选择：同一手牌可指定顺子 / 同花顺 / 自动最强解释
+ok 45 - 逢人配多牌型选择：同一手牌可指定顺子 / 同花顺 / 自动最强解释
+  ---
+  duration_ms: 0.9491
+  type: 'test'
+  ...
+# Subtest: 浏览器界面 app.js 初始化并渲染第 1 副（种子 1 由真人先出）
+ok 46 - 浏览器界面 app.js 初始化并渲染第 1 副（种子 1 由真人先出）
+  ---
+  duration_ms: 104.1692
+  type: 'test'
+  ...
+# Subtest: 点击手牌选牌 → 出牌：日志新增出牌事件，控件复位
+ok 47 - 点击手牌选牌 → 出牌：日志新增出牌事件，控件复位
+  ---
+  duration_ms: 3.4466
+  type: 'test'
+  ...
+1..47
+# tests 47
+# suites 0
+# pass 47
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2800.5992
+
+----- 3) replay 包 42 条不回退 -----
+# tests 42
+# pass 42
+# fail 0
+
+----- 4) node demo.js（三档整场冒烟，未改动 demo.js）-----
+三档人机整场冒烟（种子 20261210）
+
+难度	副数	决策	日志	结束	最终级数	庄家方
+简单	12	1199	1575	true	14/14		0
+普通	8	758	987	true	14/2		0
+困难	8	797	1014	true	5/14		1
+
+----- 5) node demo-replay-file.js（GCI-9 复现脚本）-----
+打完整场：种子 20261210，难度 normal，8 副，987 条事件
+下载文件：sample/guandan-replay-20261210-normal.json（校验和 29e3f3eb，185609 字符）
+上传校验：通过，events 与原始一致=true
+逐步复盘：8 副，第1副 127 帧 / 15 圈
+规则点评：全场 182 条，第1副 19 条
+Markdown：### 第 1 副复盘点评（打 2）；第2副：### 第 2 副复盘点评（打 3）
+浏览器里请执行 node serve.js 打开 http://localhost:8080，用「上传并复盘」载入 sample/guandan-replay-20261210-normal.json
+
+----- 6) 验收口径对照 -----
+  下载内容 == 原始 events ...... 三档整场 deepEqual + JSON 逐字节一致（test/replay-file.test.js）
+  上传后逐步回放 ............... 每副帧数==该副事件数；next/prev 边界钳制；jumpToTrick；godView；reveal
+  点评可复现 ................... generateReview 两次逐字节一致；renderReviewMarkdown 与包直接调用一致
+  校验拒绝篡改 ................. 非法JSON/格式/版本/来源/seq断/未知类型/事件数不符/校验和不符/篡改events
+  现有 37/42 不回退 ............ 47/47 与 42/42 全绿
+  静态服务送达 replay 包 ....... /replay/src/*.js 与 /replay/engine/*.js 200 + JS MIME（test/gci9-serve.test.js）
+
+----- 7) 复现命令（包根目录执行）-----
+  npm test                          # 47 条
+  (cd replay && npm test)            # 42 条
+  node demo.js                       # 三档整场冒烟
+  node demo-replay-file.js           # 打完整场 -> 生成 sample/*.json -> 上传校验 -> 复盘/点评
+  node demo-replay-file.js 99 hard    # 换种子/难度
+  node serve.js                      # 打开 http://localhost:8080
+    终局点『下载本局复盘文件』，再用『上传并复盘』载入该 JSON（或直接载入 sample/guandan-replay-20261210-normal.json）
+==========================================================
