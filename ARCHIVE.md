@@ -14,7 +14,8 @@
 | `packages/guandan-stage2-3.zip` | 39067 | `726704c6c3276e4bb8944cc3e7f7c225cd6550e406e260d4090f775b336777b0` | 阶段2/3：三档人机 + 浏览器牌桌，37 条测试 |
 | `packages/guandan-replay.zip` | 47193 | `7007c770e012580cf7cd362701c09947cfc4375c8c10e1a09d84784b6ff88f5b` | 阶段4/5：逐步复盘 + 规则点评，42 条测试 |
 | `packages/guandan-gci9.zip` | 113085 | `82b20a68043ff33166d2a2645e920be51f205bac3f733c90844811ba69728b5f` | 第一期收口：终局下载复盘文件 + 上传文件复盘（47 条测试） |
-| `packages/guandan-gci9-n01.zip` | 115978 | `abc91d8408e0cd6c58e33c655fcc77ec0e8ef0b05020bf0ab0b761dc001d1fa0` | N-01 修复补丁包：完整性字段必填 + E-02（51 条测试，最终版） |
+| `packages/guandan-gci9-n01.zip` | 115978 | `abc91d8408e0cd6c58e33c655fcc77ec0e8ef0b05020bf0ab0b761dc001d1fa0` | N-01 修复补丁包：完整性字段必填 + E-02（51 条测试） |
+| `packages/guandan-gci9-d01.zip` | 117766 | `b31770e7e19e0e9882ccb2481c1ba82e1b8fd687a72318ebfa623a0eb83d5146` | D-01 根路径修复补丁包（最终版）：/ → 302 /web/index.html，52 条测试 |
 
 ## 文档
 
@@ -31,13 +32,16 @@
 | `docs/n01-results.txt` | 20197 | `67ead3e7e2a39c592b43f99445ac232b1111e03a2403fe182089f03a32bb8300` | N-01 修复完整测试输出与复现命令 |
 | `docs/n01-changes.diff` | 5065 | `ec4f915ff7e25f2aeccbe28323fd796147f902e66cb1e5820ec934bce0ba7d97` | N-01 修复两处改动精确 diff |
 | `docs/gci9-results.txt` | 13432 | `d9d28e8aa39cab6308de859c795a3738a6fc0206c2562ec0b33d481d536fb1ee` | GCI-9 完整测试输出与复现命令 |
+| `docs/d01-results.txt` | 17021 | `4761bdd4100088146f94bf67b1213b7da7dc6f3693b1c75c759e0b94953775d8` | D-01 修复完整测试输出与复现命令 |
+| `docs/d01-changes.diff` | 1308 | `c233857185f0f3e73570e090246a3188366d67a4fb62ebe5146ae69d466e6d97` | D-01 修复 serve.js 精确 diff |
 
 ## 演进关系（口径零回退）
 - `guandan-engine.zip`：阶段0/1 基线，24 条牌例测试全绿。
 - `guandan-stage2-3.zip`：在基线上追加三档人机与浏览器牌桌，37 条测试；normal 档逐值复刻基线（8副/758决策/987事件），规则引擎 4 个文件与 RULES.md 逐字节未改。
 - `guandan-replay.zip`：消费 `GuandanMatch.events` 做逐步复盘与规则点评，42 条测试；引擎 5 个文件与 24 条基线保持字节不变。
 - `guandan-gci9.zip`：客户裁决后补「终局下载复盘文件 → 上传文件复盘」两入口，47 条测试；仅新增/改动 web 层与测试，规则代码与 24 条基线仍字节不变。
-- `guandan-gci9-n01.zip`：**最终版**，修 N-01（完整性字段改为必填并先校验存在性）与 E-02（失败时清空陈旧面板），相对 GCI-9 仅 3 个文件变化、其余 41 个逐字节不变；51 条测试。
+- `guandan-gci9-n01.zip`：修 N-01（完整性字段改为必填并先校验存在性）与 E-02（失败时清空陈旧面板），相对 GCI-9 仅 3 个文件变化、其余 41 个逐字节不变；51 条测试。
+- `guandan-gci9-d01.zip`：**最终版**，修 D-01 根路径（`/`、`/web`、`/web/` 一律 302 跳 `/web/index.html`，不再内部改写），相对 N-01 仅 `serve.js` 与新增 `test/serve-root.test.js` 变化、其余 43 个逐字节不变；52 条测试。
 
 ## 待裁决（不阻塞归档，影响文档标注与上线前对齐）
 GCI-8 复核发现 6 条口径中 2 条与 2022《竞技掼蛋竞赛规则（试行）》原文有出入：
@@ -50,6 +54,9 @@ GCI-8 复核发现 6 条口径中 2 条与 2022《竞技掼蛋竞赛规则（试
 - QA 独立复验 UI-08：修复前 21/22（N-01 P1），按项目经理裁定 (a) 修复后 `verify-ui08.mjs` **22/22 PASS, 0 FAIL**；C-15/C-16 绕过被拒、14 类篡改仍 14/14 被拒且面板隐藏、REG 门禁 11/11 与 18/18、EXIT-06 范围未扩。
 - 项目经理复核：解压实跑 `npm test` 51/51、`replay` 42/42，并逐字复跑 QA 的 `verify-ui08.mjs` 22/22；补丁包相对 GCI-9 仅 `test/n01.test.js` 新增、`web/app.js` 与 `web/replay-file.js` 改动，其余 41 文件字节不变。
 - **GCI-7 出口判定：通过（第一期内部验收）**；UI-08 转「通过」，D-02 / N-01 / E-02 均已收口。
-- 仍挂起（不阻塞关期）：D-01 真机浏览器渲染人工确认、D-03 `chooseCombo` 的 `rng = Math.random` 默认值、口径 3/5 裁决、合规边界、第二期单页一键闭环。
+- D-01 真机渲染：客户实测发现根地址 `/` 只内部改写导致 `/styles.css`、`/app.js` 404（页面无样式、控件失效）；已修为 302 跳转，`/web/index.html`、`/web/styles.css`、`/web/app.js` 等全部 200 且 MIME 正确。项目经理独立实跑 `npm test` 52/52、`replay` 42/42、独立端口 302 与资源核验，并逐字复跑 QA 的 `verify-ui08.mjs` 22/22（REG 基线仅推进 `serve.js`、脚本未改一字）。
+- **REG 门禁口径**：`serve.js` 保留在 `verify-ui08.mjs` 的禁止改动清单内，不削弱门禁；本轮授权改动通过把 REG 基线推进到本归档包解决。后续复验须以 `main` 当前归档包为基线，否则 REG-01 会误报。
+- **GCI-7 出口判定仍为「通过（第一期内部验收）」**；D-01 代码层已收口，浏览器实际交互手感仍待客户点一遍确认。
+- 仍挂起（不阻塞关期）：D-03 `chooseCombo` 的 `rng = Math.random` 默认值、口径 3/5 裁决、合规边界、第二期单页一键闭环。
 
 来源：HiFox 任务 GCI-2 会话产物；归档分支 `hifox-agent/xiang-mu-jing-li/GCI-2`。

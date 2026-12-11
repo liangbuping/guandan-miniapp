@@ -1,0 +1,29 @@
+--- a/serve.js
++++ b/serve.js
+@@ -6,6 +6,9 @@
+ import { fileURLToPath, pathToFileURL } from 'node:url';
+ 
+ const ROOT = fileURLToPath(new URL('.', import.meta.url));
++// 真实入口：根地址必须用 302 跳到这里，让浏览器地址栏随之改变，
++// 页面里的 ./styles.css / ./app.js 才会解析到 /web/ 下而不是 / 下（D-01）。
++const ENTRY = '/web/index.html';
+ const MIME = {
+   '.html': 'text/html; charset=utf-8',
+   '.js': 'text/javascript; charset=utf-8',
+@@ -19,8 +22,14 @@
+   return createServer(async (req, res) => {
+     try {
+       const pathname = new URL(req.url, 'http://localhost').pathname;
+-      let p = decodeURIComponent(pathname);
+-      if (p === '/') p = '/web/index.html';
++      const p = decodeURIComponent(pathname);
++      // 根地址与目录地址一律 302 跳转到真实入口（不做内部改写）。
++      // /web/ 用同样的跳转而非目录索引：最小改动，且相对路径基准一致。
++      if (p === '/' || p === '/web' || p === '/web/') {
++        res.writeHead(302, { 'Location': ENTRY, 'Content-Type': 'text/plain; charset=utf-8' });
++        res.end(`Redirecting to ${ENTRY}`);
++        return;
++      }
+       const rel = p.replace(/^\/+/, '');
+       const file = join(ROOT, rel);
+       if (!file.startsWith(ROOT)) {
