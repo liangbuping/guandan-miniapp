@@ -1,0 +1,241 @@
+--- a/web/app.js
++++ b/web/app.js
+@@ -24,8 +24,28 @@
+ let reviewRound = 1;
+ let replayFrame = 0;
+ 
+-function newGame() {
+-  const seed = Number(el('seed').value) || 20261210;
++// GCI-10：确定性仍是基座（同 seed 同牌），只是「新的一局」要换新种子。
++// seedManual 记录用户是否手动改过输入框；改过则严格按该 seed 发牌，供复现与 QA。
++const DEFAULT_SEED = 20261210;
++let seedManual = false;
++
++function nextSeed() {
++  let s;
++  if (globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function') {
++    const a = new Uint32Array(1);
++    globalThis.crypto.getRandomValues(a);
++    s = a[0] >>> 0;
++  } else {
++    s = (Math.random() * 0xffffffff) >>> 0;
++  }
++  s = (s % 2147483646) + 1; // 1..2147483646，可写进 number 输入框并被 makeRng 使用
++  const cur = ctrl ? Number(ctrl.seed) : Number(el('seed').value);
++  if (s === cur) s = s === 2147483646 ? 1 : s + 1; // 必定与当前局不同
++  return s;
++}
++
++function startGame(seed) {
++  el('seed').value = String(seed); // 新种子写回输入框：可见、可复现、可复制
+   ctrl = new TableController({ seed, difficulty: el('difficulty').value, humanSeat: 0 });
+   ctrl.start();
+   selected = new Set();
+@@ -41,6 +61,13 @@
+   schedule();
+ }
+ 
++// 「新的一局 / 再来一局」按钮：手动改过种子则严格用该种子，否则生成新种子。
++function newGame() {
++  const seed = seedManual ? (Number(el('seed').value) || DEFAULT_SEED) : nextSeed();
++  seedManual = false;
++  startGame(seed);
++}
++
+ function schedule() {
+   if (!ctrl) return;
+   const s = ctrl.state();
+@@ -385,6 +412,9 @@
+   doPlay(t === 'auto' ? null : t, true);
+ };
+ 
++// GCI-10：手动编辑种子输入框时标记，下一次点「新的一局」严格按该种子发牌
++el('seed').oninput = () => { seedManual = true; };
++
+ // GCI-9 两个入口 + 复盘导航
+ el('download-replay-btn').onclick = downloadReplayFile;
+ el('download-replay-btn-match').onclick = downloadReplayFile;
+@@ -402,4 +432,6 @@
+   renderReplay();
+ };
+ 
+-newGame();
++// 初始化仍严格读输入框当前值（index.html 默认 20261210；UI 单测里为 1），
++// 不生成随机种子，保持既有默认行为与 seed=1 的断言。
++startGame(Number(el('seed').value) || DEFAULT_SEED);
+--- /dev/null
++++ b/test/gci10-newgame.test.js
+@@ -0,0 +1,173 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { TableController } from '../web/controller.js';
++import { dealHands } from '../replay/src/index.js';
++import { parseReplayFile } from '../web/replay-file.js';
++
++// GCI-10：新的一局换新种子；手动指定种子仍严格按该种子发牌；复盘文件 seed 与实际一致。
++// 轻量 DOM 替身（沿用 ui.test.js 的结构）：让 web/app.js 在 Node 里真实执行。
++class El {
++  constructor(id = 'div') {
++    this.id = id;
++    this._html = '';
++    this.textContent = '';
++    this.className = '';
++    this.hidden = false;
++    this.disabled = false;
++    this.checked = false;
++    this.files = undefined;
++    this.value = id === 'seed' ? '1' : id === 'difficulty' ? 'normal' : '';
++    this.href = '';
++    this.download = '';
++    this.dataset = {};
++    this.children = [];
++    this.scrollTop = 0;
++    this.scrollHeight = 0;
++    this.onclick = null;
++    this.oninput = null;
++    this.onchange = null;
++    const classes = new Set();
++    this.classList = {
++      toggle: (n, on) => { if (on) classes.add(n); else classes.delete(n); },
++      add: (n) => classes.add(n),
++      remove: (n) => classes.delete(n),
++      contains: (n) => classes.has(n),
++    };
++    this._classes = classes;
++    this.clicked = 0;
++  }
++  set innerHTML(v) { this._html = String(v); this.children = []; }
++  get innerHTML() { return this._html; }
++  appendChild(c) {
++    this.children.push(c);
++    this._html += `<div class="${c.className}">${c.textContent}</div>`;
++  }
++  click() { this.clicked++; }
++}
++
++const els = new Map();
++globalThis.document = {
++  getElementById(id) {
++    if (!els.has(id)) els.set(id, new El(id));
++    return els.get(id);
++  },
++  createElement(tag) { return new El(tag); },
++};
++globalThis.URL.createObjectURL = () => 'blob:gci10-stub';
++globalThis.URL.revokeObjectURL = () => {};
++
++const g = (id) => globalThis.document.getElementById(id);
++
++// 从渲染出的手牌 DOM 提取有序牌 id（与玩家实际所见一致）
++function handIds() {
++  return [...g('your-hand').innerHTML.matchAll(/data-id="([^"]+)"/g)].map((m) => m[1]);
++}
++
++// 用同 seed 独立重建一局，取南家（seat 0）起手牌作为「实际发牌」参照
++function expectedHandIds(seed) {
++  const t = new TableController({ seed, difficulty: 'normal', humanSeat: 0 });
++  t.start();
++  const deal = t.events.find((e) => e.type === 'deal');
++  return dealHands(deal.order)[0].slice().sort();
++}
++
++// 拦住 AI 定时器，保证断言时手牌仍是刚发完的 27 张
++function withFrozenTimers(fn) {
++  const real = globalThis.setTimeout;
++  globalThis.setTimeout = () => 0;
++  try { return fn(); } finally { globalThis.setTimeout = real; }
++}
++
++test('初始化仍严格用输入框种子（seed=1），不生成随机种子', async () => {
++  await import('../web/app.js');
++  assert.equal(g('seed').value, '1', '初始化不得改写种子输入框');
++  assert.deepEqual(handIds().slice().sort(), expectedHandIds(1), '初始手牌 == seed 1 的实际发牌');
++});
++
++test('连点两次「新的一局」：种子不同、手牌不同，新种子写回输入框且与复盘文件 seed 一致', () => {
++  withFrozenTimers(() => {
++    const seed0 = Number(g('seed').value);
++    const hand0 = handIds();
++
++    g('new-game').onclick();
++    const seed1 = Number(g('seed').value);
++    const hand1 = handIds();
++    assert.notEqual(seed1, seed0, '第一次新的一局应换新种子');
++    assert.ok(Number.isInteger(seed1) && seed1 >= 1, '新种子为正整数');
++    assert.equal(hand1.length, 27, '新局仍发满 27 张');
++    assert.notDeepEqual(hand1, hand0, '第一次新的一局手牌应不同');
++    assert.deepEqual(hand1.slice().sort(), expectedHandIds(seed1), '手牌 == 输入框新种子的实际发牌');
++
++    const out1 = g('download-replay-btn').onclick();
++    assert.ok(out1, '新局即可下载复盘文件');
++    assert.equal(out1.data.seed, seed1, '复盘文件 seed == 输入框种子');
++    assert.equal(out1.name, `guandan-replay-${seed1}-normal.json`, '文件名携带新种子');
++    assert.deepEqual(dealHands(parseReplayFile(out1.text).events.find((e) => e.type === 'deal').order)[0].slice().sort(),
++      hand1.slice().sort(), '复盘文件还原的起手牌 == 屏幕手牌');
++
++    g('new-game').onclick();
++    const seed2 = Number(g('seed').value);
++    const hand2 = handIds();
++    assert.notEqual(seed2, seed1, '第二次新的一局再换新种子');
++    assert.notDeepEqual(hand2, hand1, '连点两次新的一局手牌不同');
++    assert.deepEqual(hand2.slice().sort(), expectedHandIds(seed2), '第二局手牌 == 其种子的实际发牌');
++
++    const out2 = g('download-replay-btn').onclick();
++    assert.equal(out2.data.seed, seed2, '第二局复盘文件 seed 与实际一致');
++    assert.notEqual(out2.data.eventsChecksum, out1.data.eventsChecksum, '两局事件序列不同');
++  });
++});
++
++test('「再来一局」按钮同样换新种子且手牌不同', () => {
++  withFrozenTimers(() => {
++    const seedBefore = Number(g('seed').value);
++    const handBefore = handIds();
++    g('again-btn').onclick();
++    const seedAfter = Number(g('seed').value);
++    assert.notEqual(seedAfter, seedBefore, '再来一局应换新种子');
++    assert.notDeepEqual(handIds(), handBefore, '再来一局手牌应不同');
++    assert.equal(g('download-replay-btn').onclick().data.seed, seedAfter, '复盘文件 seed 与实际一致');
++  });
++});
++
++test('手动指定种子：严格按该种子发牌，两次同种子逐张一致（可复现）', () => {
++  withFrozenTimers(() => {
++    assert.equal(typeof g('seed').oninput, 'function', '种子输入框应挂手动编辑标记');
++    const manualSeed = 20261210;
++
++    g('seed').value = String(manualSeed);
++    g('seed').oninput();
++    g('new-game').onclick();
++    assert.equal(Number(g('seed').value), manualSeed, '手动种子不得被随机种子覆盖');
++    const handA = handIds();
++    assert.deepEqual(handA.slice().sort(), expectedHandIds(manualSeed), '手牌严格 == 指定种子的实际发牌');
++    assert.equal(g('download-replay-btn').onclick().data.seed, manualSeed, '复盘文件 seed == 手动种子');
++
++    // 再次手动输入同一种子 → 发牌逐张一致（确定性基座未被破坏）
++    g('seed').value = String(manualSeed);
++    g('seed').oninput();
++    g('new-game').onclick();
++    assert.deepEqual(handIds(), handA, '同种子两次发牌逐张一致（含顺序）');
++
++    // 换一个手动种子 → 手牌不同
++    g('seed').value = '42';
++    g('seed').oninput();
++    g('new-game').onclick();
++    assert.equal(Number(g('seed').value), 42);
++    assert.notDeepEqual(handIds(), handA, '不同手动种子手牌不同');
++    assert.deepEqual(handIds().slice().sort(), expectedHandIds(42), '手牌严格 == 种子 42 的实际发牌');
++    assert.equal(g('download-replay-btn').onclick().data.seed, 42, '复盘文件 seed == 42');
++  });
++});
++
++test('手动标记只生效一次：指定种子开局后，再点新的一局恢复换新种子', () => {
++  withFrozenTimers(() => {
++    g('seed').value = '7';
++    g('seed').oninput();
++    g('new-game').onclick();
++    assert.equal(Number(g('seed').value), 7, '本次严格按手动种子 7');
++    g('new-game').onclick();
++    assert.notEqual(Number(g('seed').value), 7, '下一次新的一局恢复随机新种子');
++    assert.deepEqual(handIds().slice().sort(), expectedHandIds(Number(g('seed').value)), '随机新种子同样可复现');
++  });
++});
