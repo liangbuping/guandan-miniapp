@@ -1,0 +1,1124 @@
+GCI-11 精确 diff（相对 GCI-10 包 main@786fa24 / guandan-gci10.zip）
+改动文件：web/app.js、web/index.html、web/styles.css；新增文件：test/gci11-replay-table.test.js
+其余 43 个文件逐字节不变（含 engine/*、RULES.md、replay/ 18 文件、既有 6 个测试文件）。
+
+--- gci10-pkg/web/app.js	2026-12-15 10:23:44.201667700 +0800
++++ gci11-pkg/web/app.js	2026-12-15 14:38:23.992052200 +0800
+@@ -23,6 +23,8 @@
+ let replayRound = 1;
+ let reviewRound = 1;
+ let replayFrame = 0;
++// GCI-11：当前选中对比的备选出牌下标（换帧 / 换副时复位）
++let rpAltIndex = null;
+ 
+ // GCI-10：确定性仍是基座（同 seed 同牌），只是「新的一局」要换新种子。
+ // seedManual 记录用户是否手动改过输入框；改过则严格按该 seed 发牌，供复现与 QA。
+@@ -284,6 +286,23 @@
+   el('replay-round').innerHTML = '';
+   el('review-round').innerHTML = '';
+   el('replay-trick').innerHTML = '';
++  // GCI-11：牌桌 / 点评联动 / 进度条 / 终局摊牌一并清空，god 回到默认关闭
++  rpAltIndex = null;
++  el('replay-god').checked = false;
++  for (const seat of [0, 1, 2, 3]) {
++    el(`rp-seat-${seat}`).classList.remove('current');
++    el(`rp-seat-${seat}`).classList.remove('finished');
++    el(`rp-seat-${seat}-name`).textContent = '';
++    el(`rp-seat-${seat}-meta`).textContent = '';
++    el(`rp-seat-${seat}-cards`).innerHTML = '';
++  }
++  el('rp-center').innerHTML = '';
++  el('rp-hand').innerHTML = '';
++  el('rp-hand-info').textContent = '';
++  el('rp-frame-label').textContent = '';
++  el('rp-progress').value = '0';
++  el('rp-review-current').innerHTML = '';
++  el('rp-reveal-detail').innerHTML = '';
+ }
+ 
+ async function uploadReplayFile() {
+@@ -360,13 +379,182 @@
+   return L.join('\n');
+ }
+ 
++// ---------------- GCI-11：复盘牌桌（纯表现层，只消费 renderFrame / review 的结构化数据） ----------------
++// 确定性：全部由帧数据推导，无随机、无时间依赖；同一文件同一帧必得同一画面。
++// DOM 替身兼容：只用 innerHTML/textContent/classList/value/checked 与 onclick/onchange 属性式绑定。
++
++const RP_VIEWER = 0; // 与实时对局一致：南家为「你」的视角
++
++function rpCardSpan(id, level, extraCls = '') {
++  const c = cardMap.get(id);
++  if (!c) return `<span class="card rp-card${extraCls}" data-id="${id}">${id}</span>`;
++  const red = c.suit === 'H' || c.suit === 'D' ? ' red' : '';
++  const wild = isWild(c, level) ? ' wild' : '';
++  const tag = wild ? ' 配' : '';
++  return `<span class="card rp-card${red}${wild}${extraCls}" data-id="${id}">${formatCard(c)}${tag}</span>`;
++}
++
++const rpCardsHtml = (ids, level, extraCls = '') => ids.map((id) => rpCardSpan(id, level, extraCls)).join('');
++
++// 本帧行动方（web 层派生，不改 replay 包）：lead 帧为领出者；play/pass 后轮到下一位未出完者；
++// 出完 / 本副结束帧无行动方。与引擎 advance/nextActive 口径一致。
++function rpCurrentPlayer(r, i, view) {
++  const f = r.at(i);
++  const finished = new Set(view.finishes.map((x) => x.player));
++  if (f.type === 'lead') return f.event.player;
++  if (f.type === 'play' || f.type === 'pass') {
++    if (finished.size >= 3) return null; // 三家出完即结算，不再轮转
++    for (let k = 1; k <= 4; k++) {
++      const p = (f.event.player + k) % 4;
++      if (!finished.has(p)) return p;
++    }
++  }
++  return null;
++}
++
++function renderRpTable(r, i, view) {
++  const current = rpCurrentPlayer(r, i, view);
++  const finishOf = new Map(view.finishes.map((x) => [x.player, x.place]));
++  const reportOf = new Map(view.reports.map((x) => [x.player, x.left]));
++  for (const seat of [0, 1, 2, 3]) {
++    const box = el(`rp-seat-${seat}`);
++    box.classList.toggle('current', current === seat);
++    box.classList.toggle('finished', finishOf.has(seat));
++    el(`rp-seat-${seat}-name`).textContent = `${SEAT_NAMES[seat]}${seat === RP_VIEWER ? ' · 你' : ''}`;
++    const bits = [`${view.handCounts[seat]} 张`];
++    if (reportOf.has(seat)) bits.push(`报牌(剩${reportOf.get(seat)})`);
++    if (finishOf.has(seat)) bits.push(`第${finishOf.get(seat)}名出完`);
++    el(`rp-seat-${seat}-meta`).textContent = bits.join(' · ');
++    const holder = el(`rp-seat-${seat}-cards`);
++    if (seat === RP_VIEWER) { holder.innerHTML = ''; continue; } // 自己的牌在下方手牌区
++    const hand = view.godView && view.allHands ? view.allHands[seat] : null;
++    if (hand) {
++      holder.innerHTML = rpCardsHtml(hand, r.level);
++    } else {
++      const n = Math.min(view.handCounts[seat], 12);
++      holder.innerHTML = Array.from({ length: n }, () => '<span class="back rp-back"></span>').join('')
++        + (view.handCounts[seat] > n ? `<span class="more">+${view.handCounts[seat] - n}</span>` : '');
++    }
++  }
++
++  // 桌面出牌区：本圈每家真实牌面 + 牌型；待压手加 rp-prev 标识
++  const passPlayers = new Set();
++  for (const t of r.tricks) {
++    if (i < t.startFrame || i > t.endFrame) continue;
++    for (let k = t.startFrame; k <= i; k++) {
++      const fe = r.at(k);
++      if (fe.type === 'pass') passPlayers.add(fe.event.player);
++    }
++    break;
++  }
++  const playedOf = new Map(view.table.map((t) => [t.player, t]));
++  const centerBits = [];
++  if (view.table.length) {
++    for (const t of view.table) {
++      const isPrev = view.prev && view.prev.player === t.player
++        && view.prev.combo.type === t.combo.type && view.prev.combo.key === t.combo.key;
++      centerBits.push(`<div class="rp-play${isPrev ? ' rp-prev' : ''}" data-player="${t.player}">`
++        + `<span class="rp-play-who">${SEAT_NAMES[t.player]}</span>`
++        + `<span class="rp-play-type">${COMBO_LABEL[t.combo.type] || t.combo.type}${isPrev ? ' · 待压' : ''}</span>`
++        + `<span class="rp-play-cards">${rpCardsHtml(t.cards, r.level)}</span></div>`);
++    }
++    for (const p of passPlayers) {
++      if (playedOf.has(p)) continue;
++      centerBits.push(`<div class="rp-play rp-pass" data-player="${p}"><span class="rp-play-who">${SEAT_NAMES[p]}</span><span class="rp-play-type">过</span></div>`);
++    }
++  } else {
++    centerBits.push('<div class="rp-play rp-empty">本圈尚无出牌</div>');
++  }
++  const who = current !== null ? `轮到 ${SEAT_NAMES[current]}` : (view.finishes.length >= 3 || r.at(i).type === 'roundEnd' ? '本副已结算' : '开局 / 进贡阶段');
++  el('rp-center').innerHTML = `<div class="rp-center-title">${view.trickLabel} · ${who}</div>${centerBits.join('')}`;
++
++  // 我的手牌区：本步刚打出的牌高亮（上一帧有、本帧没有的差集，同时展示在桌面区）；
++  // 进贡/还贡帧高亮刚收到的那张
++  const f = r.at(i);
++  const removed = i > 0 ? (() => {
++    const now = new Set(view.yourHand);
++    return r.at(i - 1).hands[RP_VIEWER].filter((id) => !now.has(id));
++  })() : [];
++  const gained = (f.type === 'tribute' || f.type === 'return') && f.event.to === RP_VIEWER ? [f.event.card] : [];
++  el('rp-hand').innerHTML = view.yourHand.map((id) => rpCardSpan(id, r.level, gained.includes(id) ? ' rp-just' : '')).join('')
++    + (removed.length ? `<div class="rp-just-out"><span class="rp-just-out-label">本步打出</span>${rpCardsHtml(removed, r.level, ' rp-just')}</div>` : '');
++  el('rp-hand-info').textContent = `你的手牌 ${view.yourHand.length} 张`
++    + (removed.length ? ` · 本步打出：${removed.map(cardLabel).join(' ')}` : '')
++    + (gained.length ? ` · 本步收到：${gained.map(cardLabel).join(' ')}` : '');
++}
++
++// 当前帧命中的点评（按 seq 精确联动）；无点评给提示与跳转按钮
++function rpCommentsAt(r, seq) {
++  const rd = replaySession.review.rounds.find((x) => x.round === r.round);
++  return (rd?.comments ?? []).filter((c) => c.seq === seq);
++}
++
++function rpCommentHtml(c, level) {
++  const L = [];
++  L.push(`<div class="rp-comment" data-seq="${c.seq}">`);
++  L.push(`<div class="rp-comment-title">${c.title} · 第 ${c.trickIndex} 圈 / 第 ${c.decisionNo} 手 · ${SEAT_NAMES[c.player]}</div>`);
++  L.push(`<div class="rp-comment-fact"><b>事实</b>：${c.fact}</div>`);
++  L.push(`<div class="rp-block"><b>当时手牌（${c.handAtTime.length} 张）</b><div class="rp-cards">${rpCardsHtml(c.handAtTime, level)}</div></div>`);
++  const actualCls = c.actual.type === 'pass' ? '' : rpCardsHtml(c.actual.cards, level);
++  L.push(`<div class="rp-block"><b>实际出牌</b>：${c.actual.text}${actualCls ? `<div class="rp-cards">${actualCls}</div>` : ''}</div>`);
++  if (c.alternatives.length) {
++    L.push('<div class="rp-block"><b>备选出牌（引擎枚举、可证；点选对比）</b>');
++    c.alternatives.forEach((a, idx) => {
++      const sel = rpAltIndex === idx ? ' rp-alt-selected' : '';
++      L.push(`<div class="rp-alt${sel}" data-alt="${idx}"><span class="rp-alt-text">${a.text} —— ${a.note}</span><div class="rp-cards">${rpCardsHtml(a.cards, level, sel ? ' rp-just' : '')}</div></div>`);
++    });
++    L.push('</div>');
++  } else {
++    L.push(`<div class="rp-block"><b>备选出牌</b>：${c.actual.type === 'tribute' ? '本节点为进贡/还贡固定流程，无出牌决策' : '引擎枚举里没有其它能压制的打法（或均与实际出牌相同），故无备选'}</div>`);
++  }
++  L.push(`<div class="rp-block"><b>当时可见视角</b>：${c.visible.text}</div>`);
++  L.push(`<div class="rp-block"><b>终局四家牌视角</b>：${c.god.text}</div>`);
++  L.push(`<div class="rp-block"><b>两种视角的差别</b>：${c.difference}</div>`);
++  L.push('</div>');
++  return L.join('');
++}
++
++function renderRpReview(r, i, view) {
++  const f = r.at(i);
++  const hits = rpCommentsAt(r, f.seq);
++  if (hits.length) {
++    el('rp-review-current').innerHTML = hits.map((c) => rpCommentHtml(c, r.level)).join('');
++    return;
++  }
++  const rd = replaySession.review.rounds.find((x) => x.round === r.round);
++  const hasNext = (rd?.comments ?? []).some((c) => c.seq > f.seq);
++  el('rp-review-current').innerHTML = '<div class="rp-no-comment">本步无规则点评'
++    + (hasNext
++      ? '<button id="rp-next-comment-inline" class="btn">跳到下一处点评</button>'
++      : '<span class="muted">（本副此后已无点评）</span>')
++    + '</div>';
++}
++
++// 终局摊牌：牌面 + 结构化区块（#replay-reveal 文字说明保留）
++function renderRpReveal(r) {
++  const rev = r.reveal();
++  const L = [];
++  L.push(`<div class="rp-reveal-title">终局摊牌 · 打 ${rev.level} · 名次 ${rev.ranking ? rev.ranking.map((p) => SEAT_NAMES[p]).join(' > ') : '未结束'}${rev.delta !== null ? ` · ${rev.team === 0 ? '南北' : '东西'}方升 ${rev.delta} 级` : ''}</div>`);
++  for (const p of rev.players) {
++    L.push(`<div class="rp-reveal-seat" data-player="${p.player}"><b>${SEAT_NAMES[p.player]}</b>`);
++    L.push(`<div class="rp-block">起手牌（进贡前 ${p.startHand.length} 张）<div class="rp-cards">${rpCardsHtml(p.startHand, rev.level)}</div></div>`);
++    L.push(`<div class="rp-block">进贡后开局手牌（${rev.playHands[p.player].length} 张）<div class="rp-cards">${rpCardsHtml(rev.playHands[p.player], rev.level)}</div></div>`);
++    L.push(`<div class="rp-block">逢人配：${p.wilds.length ? `<span class="rp-cards">${rpCardsHtml(p.wilds, rev.level)}</span>` : '无'}</div>`);
++    const bombs = p.bombs.length
++      ? p.bombs.map((b) => `${b.label}${b.used ? '（已打出）' : '（未出）'}：${b.ids.map(cardLabel).join(' ')}`).join('；')
++      : '无';
++    L.push(`<div class="rp-block">炸弹组：${bombs}</div></div>`);
++  }
++  el('rp-reveal-detail').innerHTML = L.join('');
++}
++
+ function renderReplay() {
+   if (!replaySession) return;
+   const r = replaySession.replay.round(replayRound) ?? replaySession.replay.rounds[0];
+   if (!r) return;
+   replayFrame = Math.max(0, Math.min(r.last, replayFrame));
+   const f = r.at(replayFrame);
+-  const view = r.renderFrame(replayFrame, { viewer: 0, godView: el('replay-god').checked === true });
++  const view = r.renderFrame(replayFrame, { viewer: RP_VIEWER, godView: el('replay-god').checked === true });
+ 
+   const trickSel = el('replay-trick');
+   trickSel.innerHTML = r.tricks.map((t, i) => `<option value="${i}">${t.label}</option>`).join('');
+@@ -381,6 +569,33 @@
+ 
+   el('review-markdown').textContent = markdownForRound(replaySession.review, reviewRound, 12);
+   el('review-summary').textContent = `全场 ${replaySession.review.totalComments} 条点评 · ${replaySession.review.roundCount} 副 · 第 ${reviewRound} 副 ${replaySession.review.rounds.find((x) => x.round === reviewRound)?.comments.length ?? 0} 条`;
++
++  // GCI-11 牌桌 + 点评联动 + 进度条 + 终局摊牌
++  renderRpTable(r, replayFrame, view);
++  renderRpReview(r, replayFrame, view);
++  renderRpReveal(r);
++  el('rp-frame-label').textContent = `帧 ${replayFrame}/${r.last} · ${f.label}`;
++  const prog = el('rp-progress');
++  prog.max = String(r.last);
++  prog.value = String(replayFrame);
++}
++
++// 点评跳转：按 comments[].seq → indexOfSeq；返回是否命中
++function rpJumpComment(dir) {
++  if (!replaySession) return false;
++  const r = replaySession.replay.round(replayRound);
++  if (!r) return false;
++  const rd = replaySession.review.rounds.find((x) => x.round === r.round);
++  const seqs = (rd?.comments ?? []).map((c) => c.seq);
++  const curSeq = r.at(replayFrame).seq;
++  const target = dir > 0 ? seqs.find((s) => s > curSeq) : [...seqs].reverse().find((s) => s < curSeq);
++  if (target === undefined) return false;
++  const idx = r.indexOfSeq(target);
++  if (idx < 0) return false;
++  replayFrame = idx;
++  rpAltIndex = null;
++  renderReplay();
++  return true;
+ }
+ 
+ el('new-game').onclick = newGame;
+@@ -420,17 +635,63 @@
+ el('download-replay-btn-match').onclick = downloadReplayFile;
+ el('upload-replay-btn').onclick = uploadReplayFile;
+ el('close-replay-btn').onclick = () => { el('replay-panel').hidden = true; };
+-el('replay-prev-btn').onclick = () => { replayFrame -= 1; renderReplay(); };
+-el('replay-next-btn').onclick = () => { replayFrame += 1; renderReplay(); };
+-el('replay-round').onchange = () => { replayRound = Number(el('replay-round').value) || 1; replayFrame = 0; renderReplay(); };
++el('replay-prev-btn').onclick = () => { replayFrame -= 1; rpAltIndex = null; renderReplay(); };
++el('replay-next-btn').onclick = () => { replayFrame += 1; rpAltIndex = null; renderReplay(); };
++el('replay-round').onchange = () => {
++  replayRound = Number(el('replay-round').value) || 1;
++  reviewRound = replayRound; // 切副时点评副同步
++  el('review-round').value = String(reviewRound);
++  replayFrame = 0;
++  rpAltIndex = null;
++  renderReplay();
++};
+ el('review-round').onchange = () => { reviewRound = Number(el('review-round').value) || 1; renderReplay(); };
+ el('replay-god').onchange = renderReplay;
+ el('replay-trick').onchange = () => {
+   if (!replaySession) return;
+   const r = replaySession.replay.round(replayRound);
+   replayFrame = r.jumpToTrick(Number(el('replay-trick').value) || 0);
++  rpAltIndex = null;
++  renderReplay();
++};
++
++// GCI-11：点评跳转 / 帧进度条 / 备选点选对比 / 文字详情折叠
++el('rp-prev-comment-btn').onclick = () => rpJumpComment(-1);
++el('rp-next-comment-btn').onclick = () => rpJumpComment(1);
++el('rp-progress').onchange = () => {
++  if (!replaySession) return;
++  replayFrame = Number(el('rp-progress').value) || 0;
++  rpAltIndex = null;
++  renderReplay();
++};
++el('rp-review-current').onclick = (ev) => {
++  const t = ev && ev.target;
++  if (!t || typeof t.closest !== 'function') return; // DOM 替身无事件时安全降级
++  if (t.closest('#rp-next-comment-inline')) { rpJumpComment(1); return; }
++  const alt = t.closest('.rp-alt');
++  if (!alt) return;
++  const idx = Number(alt.dataset.alt);
++  rpAltIndex = rpAltIndex === idx ? null : idx;
+   renderReplay();
+ };
++el('rp-frame-toggle').onclick = () => {
++  const box = el('rp-frame-wrap');
++  const collapsed = box.classList.contains('rp-collapsed');
++  box.classList.toggle('rp-collapsed', !collapsed);
++  el('rp-frame-toggle').textContent = collapsed ? '收起文字详情' : '展开文字详情';
++};
++el('rp-md-toggle').onclick = () => {
++  const box = el('rp-md-wrap');
++  const collapsed = box.classList.contains('rp-collapsed');
++  box.classList.toggle('rp-collapsed', !collapsed);
++  el('rp-md-toggle').textContent = collapsed ? '收起文字详情' : '展开文字详情';
++};
++el('rp-reveal-toggle').onclick = () => {
++  const box = el('rp-reveal-wrap');
++  const collapsed = box.classList.contains('rp-collapsed');
++  box.classList.toggle('rp-collapsed', !collapsed);
++  el('rp-reveal-toggle').textContent = collapsed ? '收起终局摊牌' : '展开终局摊牌';
++};
+ 
+ // 初始化仍严格读输入框当前值（index.html 默认 20261210；UI 单测里为 1），
+ // 不生成随机种子，保持既有默认行为与 seed=1 的断言。
+--- gci10-pkg/web/index.html	2026-12-15 10:23:44.207183500 +0800
++++ gci11-pkg/web/index.html	2026-12-15 14:38:24.000075900 +0800
+@@ -102,7 +102,7 @@
+   </div>
+   <div class="replay-cols">
+     <div class="replay-col">
+-      <h4>逐步复盘</h4>
++      <h4>逐步复盘 · 牌桌</h4>
+       <div class="replay-nav">
+         <label>副 <select id="replay-round"></select></label>
+         <button id="replay-prev-btn" class="btn">上一步</button>
+@@ -111,16 +111,62 @@
+         <label>圈 <select id="replay-trick"></select></label>
+         <label class="god-label"><input id="replay-god" type="checkbox"> 摊开四家牌</label>
+       </div>
+-      <pre id="replay-frame" class="replay-frame"></pre>
++      <div class="replay-nav">
++        <button id="rp-prev-comment-btn" class="btn">上一处点评</button>
++        <button id="rp-next-comment-btn" class="btn">下一处点评</button>
++        <span id="rp-frame-label" class="frame-label"></span>
++      </div>
++      <div class="rp-progress-row">
++        <input id="rp-progress" class="rp-progress" type="range" min="0" max="0" value="0" step="1">
++      </div>
++      <div class="table rp-table">
++        <div class="seat north rp-seat" id="rp-seat-2">
++          <div class="seat-name" id="rp-seat-2-name"></div>
++          <div class="seat-meta" id="rp-seat-2-meta"></div>
++          <div class="backs rp-seat-cards" id="rp-seat-2-cards"></div>
++        </div>
++        <div class="seat west rp-seat" id="rp-seat-3">
++          <div class="seat-name" id="rp-seat-3-name"></div>
++          <div class="seat-meta" id="rp-seat-3-meta"></div>
++          <div class="backs rp-seat-cards" id="rp-seat-3-cards"></div>
++        </div>
++        <div class="seat east rp-seat" id="rp-seat-1">
++          <div class="seat-name" id="rp-seat-1-name"></div>
++          <div class="seat-meta" id="rp-seat-1-meta"></div>
++          <div class="backs rp-seat-cards" id="rp-seat-1-cards"></div>
++        </div>
++        <div class="seat south rp-seat" id="rp-seat-0">
++          <div class="seat-name" id="rp-seat-0-name"></div>
++          <div class="seat-meta" id="rp-seat-0-meta"></div>
++          <div class="backs rp-seat-cards" id="rp-seat-0-cards"></div>
++        </div>
++        <div class="rp-center" id="rp-center"></div>
++      </div>
++      <div class="rp-hand-area">
++        <div class="your-head"><strong>你的手牌（复盘）</strong><span id="rp-hand-info" class="muted"></span></div>
++        <div id="rp-hand" class="hand rp-hand"></div>
++      </div>
++      <div class="rp-detail">
++        <button id="rp-frame-toggle" class="btn">展开文字详情</button>
++        <div id="rp-frame-wrap" class="rp-collapsible rp-collapsed"><pre id="replay-frame" class="replay-frame"></pre></div>
++      </div>
+       <div id="replay-reveal" class="replay-reveal"></div>
++      <div class="rp-detail">
++        <button id="rp-reveal-toggle" class="btn">展开终局摊牌</button>
++        <div id="rp-reveal-wrap" class="rp-collapsible rp-collapsed"><div id="rp-reveal-detail" class="rp-reveal-detail"></div></div>
++      </div>
+     </div>
+     <div class="replay-col">
+-      <h4>规则点评（renderReviewMarkdown 输出）</h4>
++      <h4>规则点评（随帧联动）</h4>
+       <div class="review-nav">
+         <label>点评副 <select id="review-round"></select></label>
+         <span id="review-summary" class="muted"></span>
+       </div>
+-      <pre id="review-markdown" class="review-markdown"></pre>
++      <div id="rp-review-current" class="rp-review-current"></div>
++      <div class="rp-detail">
++        <button id="rp-md-toggle" class="btn">展开文字详情</button>
++        <div id="rp-md-wrap" class="rp-collapsible rp-collapsed"><pre id="review-markdown" class="review-markdown"></pre></div>
++      </div>
+     </div>
+   </div>
+ </section>
+--- gci10-pkg/web/styles.css	2026-12-15 10:23:44.204182900 +0800
++++ gci11-pkg/web/styles.css	2026-12-15 14:38:23.996051700 +0800
+@@ -132,3 +132,46 @@
+   white-space: pre-wrap; word-break: break-word;
+ }
+ .replay-reveal { margin-top: 8px; color: var(--muted); font-size: 12px; }
++
++/* GCI-11 复盘牌桌 + 点评联动（复用 .table/.seat/.card/.back 视觉语言，新增类名 rp- 前缀） */
++.rp-table { min-height: 400px; margin-top: 4px; }
++.rp-seat-cards { min-height: 26px; }
++.rp-progress-row { margin: 4px 0 8px; }
++.rp-progress { width: 100%; padding: 0; }
++.rp-center {
++  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
++  width: 320px; max-height: 240px; overflow-y: auto; text-align: center;
++  padding: 10px; border-radius: 10px; background: rgba(0, 0, 0, .28); border: 1px solid var(--line);
++}
++.rp-center-title { color: var(--accent); font-size: 12px; margin-bottom: 6px; }
++.rp-play { margin: 4px 0; padding: 4px 6px; border-radius: 6px; border: 1px dashed transparent; }
++.rp-play.rp-prev { border-color: var(--accent); background: rgba(241, 196, 15, .08); }
++.rp-play.rp-pass .rp-play-type, .rp-play.rp-empty { color: var(--muted); }
++.rp-play-who { font-weight: 600; margin-right: 6px; }
++.rp-play-type { color: var(--muted); font-size: 12px; }
++.rp-play-cards { display: block; line-height: 1; margin-top: 2px; }
++.rp-card { min-width: 26px; height: 34px; font-size: 12px; margin: 1px; }
++.rp-back { width: 12px; height: 18px; }
++.rp-hand-area { margin-top: 10px; padding: 10px; background: #14241d; border: 1px solid var(--line); border-radius: 8px; }
++.rp-hand { min-height: 40px; }
++.rp-card.rp-just { outline: 2px solid #3aa0ff; box-shadow: 0 0 6px rgba(58, 160, 255, .6); }
++.rp-just-out { margin-top: 6px; }
++.rp-just-out-label { color: var(--muted); font-size: 12px; margin-right: 6px; }
++.rp-detail { margin-top: 8px; }
++.rp-detail .btn { padding: 3px 10px; font-size: 12px; }
++.rp-collapsible { margin-top: 6px; }
++.rp-collapsed { max-height: 0; overflow: hidden; margin-top: 0; } /* 不用 hidden：textContent 仍可读，兼容既有断言 */
++.rp-review-current { max-height: 640px; overflow-y: auto; }
++.rp-comment { padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: #0f1c15; margin-bottom: 8px; }
++.rp-comment-title { color: var(--accent); font-weight: 600; margin-bottom: 6px; }
++.rp-comment-fact { margin-bottom: 6px; }
++.rp-block { margin: 6px 0; font-size: 13px; }
++.rp-cards { line-height: 1; margin-top: 3px; }
++.rp-alt { padding: 5px 6px; margin: 4px 0; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
++.rp-alt:hover { border-color: var(--accent); }
++.rp-alt.rp-alt-selected { border-color: #3aa0ff; background: rgba(58, 160, 255, .08); }
++.rp-alt-text { color: var(--muted); font-size: 12px; }
++.rp-no-comment { padding: 14px 8px; color: var(--muted); display: flex; gap: 10px; align-items: center; }
++.rp-reveal-detail { font-size: 12px; }
++.rp-reveal-title { color: var(--accent); font-weight: 600; margin-bottom: 6px; }
++.rp-reveal-seat { padding: 6px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; }
+--- /dev/null	2026-12-15 14:43:30.000000000 +0800
++++ gci11-pkg/test/gci11-replay-table.test.js	2026-12-15 14:42:57.041909000 +0800
+@@ -0,0 +1,670 @@
++// GCI-11 验收：复盘「牌桌 + 文字同屏联动」。
++// 断言口径：牌面一律比对 data-id 与 replay 包 renderFrame() / review 的结构化数据，
++// 不靠文字断言；文字详情节点只额外校验「内容仍在」以兼容既有门禁。
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { SEAT_NAMES } from '../web/controller.js';
++import { makeDeck, isWild, formatCard } from '../engine/cards.js';
++import { COMBO_LABEL } from '../engine/combos.js';
++import { parseReplayFile } from '../web/replay-file.js';
++
++const CARD = new Map(makeDeck().map((c) => [c.id, c]));
++const SAMPLE = readFileSync(new URL('../sample/guandan-replay-20261210-normal.json', import.meta.url), 'utf8');
++
++// 轻量 DOM 替身（与既有 UI 单测同一口径：无 querySelector / addEventListener / style）
++class El {
++  constructor(id = 'div') {
++    this.id = id;
++    this._html = '';
++    this.textContent = '';
++    this.className = '';
++    this.hidden = false;
++    this.disabled = false;
++    this.checked = false;
++    this.files = undefined;
++    this.value = id === 'seed' ? '1' : id === 'difficulty' ? 'normal' : '';
++    this.max = '';
++    this.href = '';
++    this.download = '';
++    this.dataset = {};
++    this.children = [];
++    this.scrollTop = 0;
++    this.scrollHeight = 0;
++    this.onclick = null;
++    this.onchange = null;
++    const classes = new Set();
++    this.classList = {
++      toggle: (n, on) => { if (on) classes.add(n); else classes.delete(n); },
++      add: (n) => classes.add(n),
++      remove: (n) => classes.delete(n),
++      contains: (n) => classes.has(n),
++    };
++    this._classes = classes;
++  }
++  set innerHTML(v) { this._html = String(v); this.children = []; }
++  get innerHTML() { return this._html; }
++  appendChild(c) { this.children.push(c); this._html += `<div class="${c.className}">${c.textContent}</div>`; }
++}
++
++// 替身不解析 HTML，这里只把 index.html 里静态写好的 class 播种进替身，
++// 以便验证「默认折叠」与折叠开关的真实初态（其余能力仍与既有 UI 单测替身一致）。
++const HTML = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
++const staticClasses = (id) => {
++  const m = new RegExp(`<[^>]*id="${id}"[^>]*>`).exec(HTML);
++  if (!m) return [];
++  const c = /class="([^"]*)"/.exec(m[0]);
++  return c ? c[1].split(/\s+/).filter(Boolean) : [];
++};
++
++const els = new Map();
++globalThis.document = {
++  getElementById(id) {
++    if (!els.has(id)) {
++      const node = new El(id);
++      for (const cls of staticClasses(id)) node.classList.add(cls);
++      els.set(id, node);
++    }
++    return els.get(id);
++  },
++  createElement(tag) { return new El(tag); },
++};
++globalThis.URL.createObjectURL = () => 'blob:gci11-stub';
++globalThis.URL.revokeObjectURL = () => {};
++
++const g = (id) => globalThis.document.getElementById(id);
++
++// ---- 从渲染出的 HTML 里取结构化事实（牌面 id / 区块），而不是取文字 ----
++const idsIn = (html) => [...html.matchAll(/data-id="([^"]+)"/g)].map((m) => m[1]);
++
++// 桌面出牌区：按 .rp-play 区块切分（区块内只有 span，无嵌套 div）
++function playBlocks() {
++  const html = g('rp-center').innerHTML;
++  return html.split(/(?=<div class="rp-play)/).filter((s) => s.startsWith('<div class="rp-play')).map((s) => ({
++    player: /data-player="(\d+)"/.exec(s)?.[1] ?? null,
++    isPrev: /^<div class="rp-play rp-prev"/.test(s),
++    isPass: /^<div class="rp-play rp-pass"/.test(s),
++    isEmpty: /^<div class="rp-play rp-empty"/.test(s),
++    type: /class="rp-play-type">([^<]*)</.exec(s)?.[1] ?? '',
++    ids: idsIn(s),
++  }));
++}
++const commentBlocks = () => g('rp-review-current').innerHTML
++  .split(/(?=<div class="rp-comment" )/).filter((s) => s.startsWith('<div class="rp-comment" '));
++const altBlocks = (commentHtml) => commentHtml
++  .split(/(?=<div class="rp-alt[ "])/).filter((s) => s.startsWith('<div class="rp-alt'))
++  .map((s) => ({
++    idx: Number(/data-alt="(\d+)"/.exec(s)?.[1]),
++    selected: /^<div class="rp-alt rp-alt-selected"/.test(s),
++    ids: idsIn(s),
++    justIds: [...s.matchAll(/class="card rp-card[^"]*rp-just[^"]*" data-id="([^"]+)"/g)].map((m) => m[1]),
++  }));
++const revealSeats = () => g('rp-reveal-detail').innerHTML
++  .split(/(?=<div class="rp-reveal-seat")/).filter((s) => s.startsWith('<div class="rp-reveal-seat"'))
++  .map((s) => ({
++    player: Number(/data-player="(\d+)"/.exec(s)?.[1]),
++    blocks: s.split(/(?=<div class="rp-block")/).filter((x) => x.startsWith('<div class="rp-block"')),
++  }));
++
++const seatIds = (seat) => idsIn(g(`rp-seat-${seat}-cards`).innerHTML);
++const backCount = (seat) => (g(`rp-seat-${seat}-cards`).innerHTML.match(/class="back rp-back"/g) || []).length;
++const handIds = () => idsIn(g('rp-hand').innerHTML.split('<div class="rp-just-out">')[0]);
++const justOutIds = () => {
++  const tail = g('rp-hand').innerHTML.split('<div class="rp-just-out">')[1];
++  return tail ? idsIn(tail) : [];
++};
++
++// 会话句柄：上传后由 app.js 返回，作为「期望值」的唯一来源
++let S = null;
++const round = (n) => S.replay.round(n);
++const commentsOf = (n) => S.review.rounds.find((x) => x.round === n)?.comments ?? [];
++const view = (n, i, god = false) => round(n).renderFrame(i, { viewer: 0, godView: god });
++
++// 导航：一律走属性式事件，和浏览器一致
++const goto = (i) => { g('rp-progress').value = String(i); g('rp-progress').onchange(); };
++const curFrame = () => Number(g('rp-progress').value);
++const setGod = (on) => { g('replay-god').checked = on; g('replay-god').onchange(); };
++const setRound = (n) => { g('replay-round').value = String(n); g('replay-round').onchange(); };
++const setTrick = (t) => { g('replay-trick').value = String(t); g('replay-trick').onchange(); };
++
++// 牌桌全量快照：用于确定性比对
++const tableSnapshot = () => JSON.stringify({
++  seats: [0, 1, 2, 3].map((p) => [
++    g(`rp-seat-${p}`).classList.contains('current'),
++    g(`rp-seat-${p}`).classList.contains('finished'),
++    g(`rp-seat-${p}-name`).textContent,
++    g(`rp-seat-${p}-meta`).textContent,
++    g(`rp-seat-${p}-cards`).innerHTML,
++  ]),
++  center: g('rp-center').innerHTML,
++  hand: g('rp-hand').innerHTML,
++  handInfo: g('rp-hand-info').textContent,
++  review: g('rp-review-current').innerHTML,
++  reveal: g('rp-reveal-detail').innerHTML,
++  frameLabel: g('rp-frame-label').textContent,
++  frameText: g('replay-frame').textContent,
++  markdown: g('review-markdown').textContent,
++});
++
++test('GCI-11 接线：牌桌 / 点评 / 进度条 / 折叠入口全部属性式绑定，实时对局 DOM 不被复用', async () => {
++  // 记录实时对局 DOM，上传复盘后必须逐字节不变（必做 9）
++  await import('../web/app.js');
++  const liveIds = ['seat-0-name', 'seat-1-name', 'seat-2-name', 'seat-3-name',
++    'seat-0-meta', 'seat-1-meta', 'seat-2-meta', 'seat-3-meta',
++    'seat-1-backs', 'seat-2-backs', 'seat-3-backs', 'center-last', 'your-hand'];
++  const liveBefore = liveIds.map((id) => [g(id).textContent, g(id).innerHTML]);
++
++  for (const id of ['rp-prev-comment-btn', 'rp-next-comment-btn', 'rp-progress', 'rp-review-current',
++    'rp-frame-toggle', 'rp-md-toggle', 'rp-reveal-toggle']) {
++    const node = g(id);
++    assert.ok(typeof node.onclick === 'function' || typeof node.onchange === 'function', `${id} 未接线`);
++  }
++  assert.equal(g('replay-panel').hidden, true);
++  assert.equal(g('replay-god').checked, false, '摊开四家牌必须默认关闭');
++
++  g('replay-file-input').files = [{ text: async () => SAMPLE }];
++  S = await g('upload-replay-btn').onclick();
++  assert.ok(S, '样例复盘文件应上传成功');
++  assert.equal(g('replay-panel').hidden, false);
++  assert.equal(g('replay-god').checked, false, '载入后仍默认不摊牌');
++  assert.deepEqual(liveIds.map((id) => [g(id).textContent, g(id).innerHTML]), liveBefore,
++    '复盘渲染不得写实时对局的 #seat-* / #center-last / #your-hand');
++});
++
++test('必做 1：四家就位、seat 名 / 剩余张数与 view.handCounts 一致', () => {
++  const v = view(1, 0);
++  for (const p of [0, 1, 2, 3]) {
++    assert.equal(g(`rp-seat-${p}-name`).textContent, `${SEAT_NAMES[p]}${p === 0 ? ' · 你' : ''}`);
++    assert.ok(g(`rp-seat-${p}-meta`).textContent.startsWith(`${v.handCounts[p]} 张`),
++      `座位 ${p} 张数应与 handCounts 一致`);
++  }
++  // 开局无行动方，四家都不高亮
++  for (const p of [0, 1, 2, 3]) assert.equal(g(`rp-seat-${p}`).classList.contains('current'), false);
++  assert.equal(g('rp-progress').max, String(round(1).last));
++  assert.equal(curFrame(), 0);
++});
++
++test('必做 2：桌面出牌区牌面 id 与 view.table 逐张一致，牌型 / 待压手 / 过牌可辨认', () => {
++  goto(4); // seq 4：西家 pairSeq + 南家 straightFlush（待压）+ 东家过牌
++  const v = view(1, 4);
++  assert.equal(v.table.length, 2);
++  const blocks = playBlocks();
++  const played = blocks.filter((b) => !b.isPass && !b.isEmpty);
++  assert.equal(played.length, v.table.length);
++  v.table.forEach((t, k) => {
++    assert.equal(played[k].player, String(t.player));
++    assert.deepEqual(played[k].ids, t.cards, '桌面牌面 id 必须与 view.table.cards 逐张一致');
++    assert.ok(played[k].type.startsWith(COMBO_LABEL[t.combo.type] || t.combo.type), '应标注 COMBO_LABEL 牌型');
++  });
++  // 待压手 = view.prev，且只有它带 rp-prev
++  const prevBlocks = blocks.filter((b) => b.isPrev);
++  assert.equal(prevBlocks.length, 1);
++  assert.equal(prevBlocks[0].player, String(v.prev.player));
++  assert.match(prevBlocks[0].type, /待压/);
++  // 本圈已过牌且桌面上没有其出牌的玩家显示「过」
++  const passes = blocks.filter((b) => b.isPass);
++  assert.deepEqual(passes.map((b) => b.player), ['1']);
++  assert.equal(passes[0].type, '过');
++  assert.deepEqual(passes[0].ids, []);
++  // 空圈（lead 帧）给出「本圈尚无出牌」占位
++  goto(1);
++  assert.deepEqual(view(1, 1).table, []);
++  assert.equal(playBlocks().length, 1);
++  assert.equal(playBlocks()[0].isEmpty, true);
++});
++
++test('必做 3：我的手牌牌面 id == view.yourHand，本步刚打出的牌高亮（与上一帧差集）', () => {
++  goto(2);
++  assert.deepEqual(handIds(), view(1, 2).yourHand);
++  assert.deepEqual(justOutIds(), [], '领出前不应有「本步打出」区块');
++
++  goto(3); // 南家打出同花顺
++  const v = view(1, 3);
++  assert.deepEqual(handIds(), v.yourHand);
++  const removed = round(1).at(2).hands[0].filter((id) => !round(1).at(3).hands[0].includes(id));
++  assert.deepEqual(justOutIds(), removed, '高亮牌面应为上一帧有、本帧无的差集');
++  assert.deepEqual([...removed].sort(), [...round(1).at(3).event.cards].sort(),
++    '南家本步打出的牌集合应与事件 cards 一致');
++  for (const id of removed) assert.equal(v.yourHand.includes(id), false, '刚打出的牌不应还在手牌里');
++  assert.match(g('rp-hand-info').textContent, /本步打出/);
++  // 高亮牌确实带 rp-just 类
++  const tail = g('rp-hand').innerHTML.split('<div class="rp-just-out">')[1];
++  assert.equal((tail.match(/rp-just"/g) || []).length, removed.length);
++});
++
++test('必做 3：逢人配沿用 .wild 标识（第 2 副打 3，南家持红心 3）', () => {
++  setRound(2);
++  const r = round(2);
++  const v = view(2, 0);
++  const wilds = v.yourHand.filter((id) => isWild(CARD.get(id), r.level));
++  assert.ok(wilds.length > 0, '样例第 2 副南家应持有逢人配');
++  const html = g('rp-hand').innerHTML;
++  for (const id of wilds) {
++    const re = new RegExp(`class="card rp-card[^"]*wild[^"]*" data-id="${id}"`);
++    assert.match(html, re, `${id} 应带 .wild`);
++    assert.ok(html.includes(`${formatCard(CARD.get(id))} 配`));
++  }
++  const nonWild = v.yourHand.find((id) => !isWild(CARD.get(id), r.level));
++  assert.equal(new RegExp(`class="card rp-card[^"]*wild[^"]*" data-id="${nonWild}"`).test(html), false);
++  setRound(1);
++});
++
++test('必做 1/6：行动方高亮随帧轮转，报牌与出完名次进入座位信息', () => {
++  const expectCurrent = (i) => {
++    const r = round(1);
++    const f = r.at(i);
++    const v = view(1, i);
++    const fin = new Set(v.finishes.map((x) => x.player));
++    if (f.type === 'lead') return f.event.player;
++    if (f.type === 'play' || f.type === 'pass') {
++      if (fin.size >= 3) return null;
++      for (let k = 1; k <= 4; k++) { const p = (f.event.player + k) % 4; if (!fin.has(p)) return p; }
++    }
++    return null;
++  };
++  for (const i of [0, 1, 2, 3, 4, 5, 13, 40, 116, 125, 126]) {
++    goto(i);
++    const want = expectCurrent(i);
++    for (const p of [0, 1, 2, 3]) {
++      assert.equal(g(`rp-seat-${p}`).classList.contains('current'), want === p, `帧 ${i} 座位 ${p} 高亮应为 ${want === p}`);
++    }
++    const v = view(1, i);
++    for (const x of v.finishes) {
++      assert.equal(g(`rp-seat-${x.player}`).classList.contains('finished'), true);
++      assert.match(g(`rp-seat-${x.player}-meta`).textContent, new RegExp(`第${x.place}名出完`));
++    }
++    for (const x of v.reports) {
++      assert.match(g(`rp-seat-${x.player}-meta`).textContent, new RegExp(`报牌\\(剩${x.left}\\)`));
++    }
++  }
++});
++
++test('必做 4：god 默认牌背无具体牌 → 勾选后与 view.allHands 一致 → 取消立刻回牌背', () => {
++  goto(0);
++  assert.equal(g('replay-god').checked, false);
++  for (const p of [1, 2, 3]) {
++    assert.deepEqual(seatIds(p), [], '默认不得暴露对手具体牌');
++    assert.equal(backCount(p), Math.min(view(1, 0).handCounts[p], 12));
++  }
++  assert.deepEqual(seatIds(0), [], '自己的牌在下方手牌区，不重复画在座位上');
++
++  setGod(true);
++  const vg = view(1, 0, true);
++  assert.ok(vg.allHands);
++  for (const p of [1, 2, 3]) {
++    assert.deepEqual(seatIds(p), vg.allHands[p], `god 视图座位 ${p} 牌面应与 allHands 一致`);
++    assert.equal(backCount(p), 0);
++  }
++  assert.match(g('replay-frame').textContent, /终局四家牌视角/);
++
++  setGod(false);
++  for (const p of [1, 2, 3]) {
++    assert.deepEqual(seatIds(p), [], '取消勾选应立刻回牌背');
++    assert.equal(backCount(p), Math.min(view(1, 0).handCounts[p], 12));
++  }
++
++  // 终局帧：只剩一家有牌，god 下也只显示那一家
++  goto(126);
++  setGod(true);
++  const ve = view(1, 126, true);
++  for (const p of [1, 2, 3]) assert.deepEqual(seatIds(p), ve.allHands[p]);
++  assert.ok(ve.allHands.some((h) => h.length > 0));
++  setGod(false);
++  goto(0);
++});
++
++test('必做 5：点评只显示当前帧 seq 命中的那条，标题 / 手牌 / 实际出牌 / 备选牌面与数据一致', () => {
++  const r = round(1);
++  const cs = commentsOf(1);
++  const c = cs[0]; // seq 2，含 3 条备选
++  assert.ok(c.alternatives.length >= 2);
++  goto(r.indexOfSeq(c.seq));
++  assert.equal(r.at(curFrame()).seq, c.seq);
++
++  const blocks = commentBlocks();
++  assert.equal(blocks.length, cs.filter((x) => x.seq === c.seq).length);
++  const html = blocks[0];
++  assert.match(html, new RegExp(`data-seq="${c.seq}"`));
++  assert.ok(html.includes(c.title), '标题应来自 comment.title');
++  assert.ok(html.includes(c.fact));
++  assert.ok(html.includes(c.visible.text) && html.includes(c.god.text) && html.includes(c.difference));
++
++  // 当时手牌 / 实际出牌：先按区块顺序取牌面 id
++  const cardGroups = [...html.matchAll(/<div class="rp-cards">([\s\S]*?)<\/div>/g)].map((m) => idsIn(m[1]));
++  assert.deepEqual(cardGroups[0], c.handAtTime, '当时手牌牌面应与 handAtTime 一致');
++  assert.deepEqual(cardGroups[1], c.actual.cards, '实际出牌牌面应与 actual.cards 一致');
++
++  const alts = altBlocks(html);
++  assert.equal(alts.length, c.alternatives.length);
++  alts.forEach((a, k) => {
++    assert.equal(a.idx, k);
++    assert.deepEqual(a.ids, c.alternatives[k].cards, `备选 ${k} 牌面应与 alternatives[${k}].cards 一致`);
++    assert.equal(a.selected, false);
++    assert.deepEqual(a.justIds, []);
++    assert.ok(html.includes(c.alternatives[k].note));
++  });
++
++  // 点选备选 → 高亮对比；再点一次取消
++  g('rp-review-current').onclick({ target: { closest: (sel) => (sel === '.rp-alt' ? { dataset: { alt: '1' } } : null) } });
++  const sel = altBlocks(commentBlocks()[0]);
++  assert.equal(sel[1].selected, true);
++  assert.deepEqual(sel[1].justIds, c.alternatives[1].cards);
++  assert.equal(sel[0].selected, false);
++  assert.equal(curFrame(), r.indexOfSeq(c.seq), '点选备选不应改变当前帧');
++  g('rp-review-current').onclick({ target: { closest: (sel2) => (sel2 === '.rp-alt' ? { dataset: { alt: '1' } } : null) } });
++  assert.equal(altBlocks(commentBlocks()[0]).some((a) => a.selected), false);
++  // DOM 替身无 closest 时安全降级，不抛错
++  g('rp-review-current').onclick({ target: {} });
++  g('rp-review-current').onclick(undefined);
++});
++
++test('必做 5：无点评帧给提示 + 「跳到下一处点评」，本副末条之后不再给死按钮', () => {
++  const r = round(1);
++  const cs = commentsOf(1);
++  goto(4); // seq 4 无点评
++  assert.equal(cs.some((c) => c.seq === r.at(4).seq), false);
++  assert.equal(commentBlocks().length, 0);
++  assert.match(g('rp-review-current').innerHTML, /本步无规则点评/);
++  assert.match(g('rp-review-current').innerHTML, /id="rp-next-comment-inline"/);
++  g('rp-review-current').onclick({ target: { closest: (sel) => (sel === '#rp-next-comment-inline' ? {} : null) } });
++  const nextSeq = cs.map((c) => c.seq).find((s) => s > 4);
++  assert.equal(r.at(curFrame()).seq, nextSeq);
++  assert.equal(commentBlocks().length, cs.filter((c) => c.seq === nextSeq).length);
++
++  // 最后一条点评之后：无点评且此后无点评 → 只提示，不给按钮
++  goto(r.last);
++  assert.equal(commentBlocks().length, 0);
++  assert.match(g('rp-review-current').innerHTML, /本步无规则点评/);
++  assert.equal(g('rp-review-current').innerHTML.includes('rp-next-comment-inline'), false);
++});
++
++test('必做 6：上一处 / 下一处点评跳转落点 == comments[].seq → indexOfSeq', () => {
++  const r = round(1);
++  const seqs = commentsOf(1).map((c) => c.seq);
++  goto(r.indexOfSeq(seqs[3]));
++  g('rp-next-comment-btn').onclick();
++  assert.equal(r.at(curFrame()).seq, seqs[4]);
++  assert.equal(curFrame(), r.indexOfSeq(seqs[4]));
++  g('rp-prev-comment-btn').onclick();
++  assert.equal(r.at(curFrame()).seq, seqs[3]);
++
++  // 从「两条点评之间」的帧出发，也要落到相邻点评
++  const between = r.frames.findIndex((f) => f.seq > seqs[3] && f.seq < seqs[4]);
++  goto(between);
++  g('rp-next-comment-btn').onclick();
++  assert.equal(r.at(curFrame()).seq, seqs[4]);
++  g('rp-prev-comment-btn').onclick();
++  assert.equal(r.at(curFrame()).seq, seqs[3]);
++
++  // 边界：首条之前无上一条、末条之后无下一条，帧不动
++  goto(0);
++  const at0 = curFrame();
++  g('rp-prev-comment-btn').onclick();
++  assert.equal(curFrame(), at0);
++  goto(r.indexOfSeq(seqs[seqs.length - 1]));
++  const atLast = curFrame();
++  g('rp-next-comment-btn').onclick();
++  assert.equal(curFrame(), atLast);
++});
++
++test('必做 6：副 / 圈 / 上一步 / 下一步 / 进度条导航后牌桌仍与 renderFrame 一致', () => {
++  const r = round(1);
++  goto(0);
++  g('replay-next-btn').onclick();
++  assert.equal(curFrame(), 1);
++  assert.deepEqual(handIds(), view(1, 1).yourHand);
++  assert.deepEqual(playBlocks().filter((b) => !b.isEmpty).map((b) => b.ids), view(1, 1).table.map((t) => t.cards));
++  g('replay-prev-btn').onclick();
++  assert.equal(curFrame(), 0);
++  assert.deepEqual(handIds(), view(1, 0).yourHand);
++
++  setTrick(2);
++  const start = r.jumpToTrick(2);
++  assert.equal(curFrame(), start);
++  const v = view(1, start);
++  assert.deepEqual(handIds(), v.yourHand);
++  assert.deepEqual(playBlocks().filter((b) => !b.isEmpty).map((b) => b.ids), v.table.map((t) => t.cards));
++  assert.ok(g('rp-center').innerHTML.includes(v.trickLabel));
++
++  // 进度条可定位到任意帧（含越界钳制）
++  for (const i of [7, 40, 99, r.last]) {
++    goto(i);
++    assert.equal(curFrame(), Math.min(i, r.last));
++    const vv = view(1, curFrame());
++    assert.deepEqual(handIds(), vv.yourHand);
++    assert.deepEqual(playBlocks().filter((b) => !b.isEmpty && !b.isPass).map((b) => b.ids), vv.table.map((t) => t.cards));
++    assert.equal(g('rp-progress').max, String(r.last));
++    assert.match(g('rp-frame-label').textContent, new RegExp(`^帧 ${curFrame()}/${r.last} · `));
++  }
++  goto(r.last + 50);
++  assert.equal(curFrame(), r.last);
++  goto(0);
++});
++
++test('必做 6：切副后帧归零、牌桌与点评同步换副（点评副跟随复盘副）', () => {
++  setRound(3);
++  goto(30);
++  setRound(2);
++  const r2 = round(2);
++  assert.equal(curFrame(), 0, '切副应帧归零');
++  assert.equal(g('replay-round').value, '2');
++  assert.equal(g('review-round').value, '2', '点评副应同步');
++  assert.match(g('review-markdown').textContent, /第 2 副复盘点评/);
++  assert.match(g('review-summary').textContent, /第 2 副/);
++  assert.deepEqual(handIds(), view(2, 0).yourHand);
++  for (const p of [0, 1, 2, 3]) {
++    assert.ok(g(`rp-seat-${p}-meta`).textContent.startsWith(`${view(2, 0).handCounts[p]} 张`));
++  }
++  // 第 2 副首条点评是进贡（seq 129），跳过去后右侧只出现该条
++  const c = commentsOf(2)[0];
++  g('rp-next-comment-btn').onclick();
++  assert.equal(r2.at(curFrame()).seq, c.seq);
++  const blocks = commentBlocks();
++  assert.equal(blocks.length, commentsOf(2).filter((x) => x.seq === c.seq).length);
++  assert.match(blocks[0], new RegExp(`data-seq="${c.seq}"`));
++  const groups = [...blocks[0].matchAll(/<div class="rp-cards">([\s\S]*?)<\/div>/g)].map((m) => idsIn(m[1]));
++  assert.deepEqual(groups[0], c.handAtTime);
++  assert.deepEqual(groups[1], c.actual.cards);
++  assert.equal(altBlocks(blocks[0]).length, 0, '进贡节点无出牌备选');
++  assert.match(blocks[0], /无出牌决策/);
++  // 进贡帧「本步收到」高亮：南家收到大王
++  assert.deepEqual([...g('rp-hand').innerHTML.matchAll(/class="card rp-card[^"]*rp-just[^"]*" data-id="([^"]+)"/g)].map((m) => m[1]),
++    [r2.at(curFrame()).event.card]);
++  assert.match(g('rp-hand-info').textContent, /本步收到/);
++  // 切副后 god 状态不残留
++  assert.equal(g('replay-god').checked, false);
++  setRound(1);
++});
++
++test('必做 8：终局摊牌用牌面展示起手牌 / 进贡后开局手牌 / 逢人配 / 炸弹 / 名次升级', () => {
++  const r = round(1);
++  const rev = r.reveal();
++  const seats = revealSeats();
++  assert.equal(seats.length, 4);
++  assert.match(g('rp-reveal-detail').innerHTML, /终局摊牌/);
++  for (const p of rev.players) {
++    const box = seats.find((s) => s.player === p.player);
++    assert.ok(box, `摊牌应有座位 ${p.player}`);
++    const startBlock = box.blocks.find((b) => b.includes('起手牌'));
++    const playBlock = box.blocks.find((b) => b.includes('进贡后开局手牌'));
++    assert.deepEqual(idsIn(startBlock), rev.startHands[p.player], '起手牌牌面应与 reveal().startHands 一致');
++    assert.deepEqual(idsIn(playBlock), rev.playHands[p.player], '开局手牌牌面应与 reveal().playHands 一致');
++    const wildBlock = box.blocks.find((b) => b.includes('逢人配'));
++    assert.deepEqual(idsIn(wildBlock), p.wilds);
++    const bombBlock = box.blocks.find((b) => b.includes('炸弹组'));
++    for (const b of p.bombs) {
++      assert.ok(bombBlock.includes(b.label));
++      assert.ok(bombBlock.includes(b.used ? '（已打出）' : '（未出）'));
++      for (const id of b.ids) assert.ok(bombBlock.includes(formatCard(CARD.get(id))));
++    }
++  }
++  const title = g('rp-reveal-detail').innerHTML.split('</div>')[0];
++  assert.ok(title.includes(rev.ranking.map((p) => SEAT_NAMES[p]).join(' > ')), '名次应按 reveal().ranking 展示');
++  assert.match(title, new RegExp(`${rev.team === 0 ? '南北' : '东西'}方升 ${rev.delta} 级`));
++  // 文字说明保留
++  assert.match(g('replay-reveal').textContent, /终局摊牌/);
++});
++
++test('必做 7：文字详情默认折叠但内容照写，折叠不用 hidden，展开/收起可切换', () => {
++  goto(2);
++  assert.ok(g('replay-frame').textContent.length > 50);
++  assert.match(g('review-markdown').textContent, /复盘点评/);
++  assert.match(g('review-markdown').textContent, /当时可见视角/);
++  for (const id of ['rp-frame-wrap', 'rp-md-wrap', 'rp-reveal-wrap']) {
++    assert.match(HTML, new RegExp(`id="${id}" class="rp-collapsible rp-collapsed"`), `${id} 静态标记应默认折叠`);
++    assert.equal(g(id).classList.contains('rp-collapsed'), true, `${id} 应默认折叠`);
++    assert.equal(g(id).hidden, false, `${id} 不得用 hidden 折叠`);
++  }
++  for (const id of ['replay-frame', 'review-markdown', 'rp-reveal-detail']) assert.equal(g(id).hidden, false);
++
++  const frameText = g('replay-frame').textContent;
++  const mdText = g('review-markdown').textContent;
++  g('rp-frame-toggle').onclick();
++  assert.equal(g('rp-frame-wrap').classList.contains('rp-collapsed'), false);
++  assert.equal(g('rp-frame-toggle').textContent, '收起文字详情');
++  assert.equal(g('replay-frame').textContent, frameText, '展开不应改变内容');
++  g('rp-frame-toggle').onclick();
++  assert.equal(g('rp-frame-wrap').classList.contains('rp-collapsed'), true);
++  assert.equal(g('rp-frame-toggle').textContent, '展开文字详情');
++  assert.equal(g('replay-frame').textContent, frameText, '折叠后 textContent 仍可读');
++
++  g('rp-md-toggle').onclick();
++  assert.equal(g('rp-md-wrap').classList.contains('rp-collapsed'), false);
++  assert.equal(g('review-markdown').textContent, mdText);
++  g('rp-md-toggle').onclick();
++  assert.equal(g('rp-md-wrap').classList.contains('rp-collapsed'), true);
++  assert.equal(g('review-markdown').textContent, mdText);
++
++  g('rp-reveal-toggle').onclick();
++  assert.equal(g('rp-reveal-wrap').classList.contains('rp-collapsed'), false);
++  assert.equal(g('rp-reveal-toggle').textContent, '收起终局摊牌');
++  g('rp-reveal-toggle').onclick();
++  assert.equal(g('rp-reveal-wrap').classList.contains('rp-collapsed'), true);
++  assert.ok(g('rp-reveal-detail').innerHTML.length > 0);
++});
++
++test('确定性：同一文件同一帧（含 god 开关）必得同一画面与同一点评', () => {
++  const shots = new Map();
++  for (const god of [false, true]) {
++    setGod(god);
++    for (const i of [0, 2, 4, 40, 126]) {
++      goto(i);
++      shots.set(`${god}:${i}`, tableSnapshot());
++    }
++  }
++  // 换副再回来、乱序跳帧后重放，画面必须逐字节相同
++  setRound(4);
++  goto(20);
++  setRound(1);
++  for (const god of [true, false]) {
++    setGod(god);
++    for (const i of [126, 40, 4, 2, 0]) {
++      goto(i);
++      assert.equal(tableSnapshot(), shots.get(`${god}:${i}`), `god=${god} 帧 ${i} 画面应完全一致`);
++    }
++  }
++  setGod(false);
++  goto(0);
++});
++
++test('必做 5/6：换帧 / 换副后备选选中态复位，不残留上一帧的高亮', () => {
++  const r = round(1);
++  const c = commentsOf(1)[0];
++  goto(r.indexOfSeq(c.seq));
++  g('rp-review-current').onclick({ target: { closest: (sel) => (sel === '.rp-alt' ? { dataset: { alt: '0' } } : null) } });
++  assert.equal(altBlocks(commentBlocks()[0])[0].selected, true);
++  g('replay-next-btn').onclick();
++  assert.equal(g('rp-review-current').innerHTML.includes('rp-alt-selected'), false);
++  goto(r.indexOfSeq(c.seq));
++  assert.equal(altBlocks(commentBlocks()[0]).some((a) => a.selected), false);
++  g('rp-review-current').onclick({ target: { closest: (sel) => (sel === '.rp-alt' ? { dataset: { alt: '0' } } : null) } });
++  setRound(2);
++  assert.equal(g('rp-review-current').innerHTML.includes('rp-alt-selected'), false);
++  setRound(1);
++});
++
++test('门禁：上传非法文件后牌桌 / 点评 / 摊牌一并清空，面板保持隐藏，god 复位', async () => {
++  goto(40);
++  setGod(true);
++  assert.ok(g('rp-hand').innerHTML.length > 0);
++
++  const bad = JSON.parse(SAMPLE);
++  bad.eventsChecksum = '00000000';
++  g('replay-panel').hidden = true;
++  g('replay-file-input').files = [{ text: async () => JSON.stringify(bad) }];
++  const session = await g('upload-replay-btn').onclick();
++  assert.equal(session, null);
++  assert.match(g('replay-file-status').textContent, /校验失败：校验和不匹配/);
++  assert.equal(g('replay-panel').hidden, true);
++  assert.equal(g('replay-god').checked, false);
++
++  for (const p of [0, 1, 2, 3]) {
++    assert.equal(g(`rp-seat-${p}-name`).textContent, '');
++    assert.equal(g(`rp-seat-${p}-meta`).textContent, '');
++    assert.equal(g(`rp-seat-${p}-cards`).innerHTML, '');
++    assert.equal(g(`rp-seat-${p}`).classList.contains('current'), false);
++    assert.equal(g(`rp-seat-${p}`).classList.contains('finished'), false);
++  }
++  for (const id of ['rp-center', 'rp-hand', 'rp-review-current', 'rp-reveal-detail']) {
++    assert.equal(g(id).innerHTML, '', `${id} 应清空`);
++  }
++  assert.equal(g('rp-hand-info').textContent, '');
++  assert.equal(g('rp-frame-label').textContent, '');
++  assert.equal(g('rp-progress').value, '0');
++  assert.equal(g('replay-frame').textContent, '');
++  assert.equal(g('review-markdown').textContent, '');
++  assert.equal(g('replay-reveal').textContent, '');
++
++  // 清空后导航不得抛错、不得复活面板
++  g('rp-next-comment-btn').onclick();
++  g('rp-prev-comment-btn').onclick();
++  g('rp-progress').value = '9';
++  g('rp-progress').onchange();
++  g('replay-trick').value = '1';
++  g('replay-trick').onchange();
++  assert.equal(g('replay-panel').hidden, true);
++  assert.equal(g('rp-hand').innerHTML, '');
++
++  // 重新上传合法文件仍可正常工作
++  g('replay-file-input').files = [{ text: async () => SAMPLE }];
++  S = await g('upload-replay-btn').onclick();
++  assert.ok(S);
++  assert.equal(g('replay-panel').hidden, false);
++  assert.equal(curFrame(), 0);
++  assert.deepEqual(handIds(), view(1, 0).yourHand);
++});
++
++test('门禁：index.html 牌桌节点齐备且与实时对局 DOM 分离，styles.css 提供 rp- 视觉与折叠', () => {
++  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
++  const css = readFileSync(new URL('../web/styles.css', import.meta.url), 'utf8');
++  const panel = html.slice(html.indexOf('<section id="replay-panel"'), html.indexOf('</section>', html.indexOf('<section id="replay-panel"')));
++  for (const p of [0, 1, 2, 3]) {
++    assert.ok(panel.includes(`id="rp-seat-${p}"`), `牌桌缺座位 ${p}`);
++    assert.ok(panel.includes(`id="rp-seat-${p}-name"`) && panel.includes(`id="rp-seat-${p}-meta"`) && panel.includes(`id="rp-seat-${p}-cards"`));
++  }
++  // 四家方位：南 0 / 东 1 / 北 2 / 西 3
++  assert.match(panel, /class="seat south rp-seat" id="rp-seat-0"/);
++  assert.match(panel, /class="seat east rp-seat" id="rp-seat-1"/);
++  assert.match(panel, /class="seat north rp-seat" id="rp-seat-2"/);
++  assert.match(panel, /class="seat west rp-seat" id="rp-seat-3"/);
++  assert.ok(panel.includes('class="table rp-table"'), '应复用 .table 视觉语言');
++  assert.ok(!/id="seat-\d/.test(panel), '复盘面板不得复用实时对局 #seat-*');
++  assert.ok(!panel.includes('id="your-hand"') && !panel.includes('id="center-last"'));
++  for (const id of ['rp-center', 'rp-hand', 'rp-hand-info', 'rp-progress', 'rp-frame-label',
++    'rp-prev-comment-btn', 'rp-next-comment-btn', 'rp-review-current', 'rp-reveal-detail',
++    'rp-frame-toggle', 'rp-md-toggle', 'rp-reveal-toggle',
++    'replay-frame', 'review-markdown', 'replay-reveal', 'replay-round', 'replay-trick', 'replay-god']) {
++    assert.ok(panel.includes(`id="${id}"`), `复盘面板缺 ${id}`);
++  }
++  assert.match(panel, /id="rp-progress"[^>]*type="range"/);
++  assert.match(panel, /id="rp-frame-wrap" class="rp-collapsible rp-collapsed"><pre id="replay-frame"/);
++  assert.match(panel, /id="rp-md-wrap" class="rp-collapsible rp-collapsed"><pre id="review-markdown"/);
++  assert.ok(!/hidden[^>]*id="replay-frame"/.test(panel) && !/id="replay-frame"[^>]*hidden/.test(panel));
++  assert.ok(!/id="review-markdown"[^>]*hidden/.test(panel));
++  for (const cls of ['.rp-table', '.rp-center', '.rp-play', '.rp-card', '.rp-back', '.rp-hand',
++    '.rp-comment', '.rp-alt', '.rp-no-comment', '.rp-reveal-detail', '.rp-collapsed', '.rp-card.rp-just']) {
++    assert.ok(css.includes(cls), `styles.css 缺 ${cls}`);
++  }
++  assert.match(css, /\.rp-collapsed \{[^}]*max-height: 0[^}]*overflow: hidden/);
++  assert.equal(/\.rp-collapsed \{[^}]*display: none/.test(css), false, '折叠不得用 display:none 之外的隐藏语义误伤 textContent');
++});
+\ No newline at end of file

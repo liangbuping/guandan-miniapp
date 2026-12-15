@@ -1,0 +1,69 @@
+GCI-11 相对 GCI-10 包（guandan-gci10.zip / main@786fa24）逐字节变更清单
+比对方式：对两包全部文件做 SHA-256 逐文件比对（正斜杠相对路径）。
+GCI-10 文件数 46；GCI-11 文件数 47；新增 1；删除 0；修改 3；逐字节不变 43。
+
+== 新增 ==
++ test/gci11-replay-table.test.js  sha256=2b3f6a4c68b0d7b27fceb09b98f2655bc6efdb375c2dcb8668a9481a4b666c87  bytes=32089
+
+== 修改 ==
+M web/app.js
+    GCI-10 sha256=0463ef375d513608d6a2a4a84e2b3984d488926920b9be2a54e863ae9ffba400  bytes=17836
+    GCI-11 sha256=f0da42b9cc165f44937313d23976d0d03ef9924f0a51c10c409909445a36c1e7  bytes=31202
+M web/index.html
+    GCI-10 sha256=766acdd293675b8f4eb311b86e0c51a95f675cc1daaa6f5f588b4c812d01b76b  bytes=5204
+    GCI-11 sha256=902d0b90238373add82abfe0adff37cd66c9bfb73f7fe815b5423aadc4e58a1c  bytes=7674
+M web/styles.css
+    GCI-10 sha256=fb27bc92e5d1cef2b966e14d2c991120ee7f6ffa1aa799b12f88a743a41479f2  bytes=7227
+    GCI-11 sha256=3d5a9a680755aab5e31457e2936c821a2c2c3a98103c3c0f38a1b637ee1e5600  bytes=10061
+
+== 删除 ==
+（无）
+
+== 逐字节不变（含门禁文件）==
+= RULES.md  sha256=173f859ffc15a9fe44f1d63c5d6d64610dd7934b3396392eea3276d7d26e24fe  [REG-01]
+= demo-replay-file.js  sha256=5e65f147ffa7aea651c0211765f57c371c33f4c4951036bea262e3f24361b883
+= demo.js  sha256=715706d7325b357e0ebff9ab5ea6b12b968ce596ede8819aadd31d07613a29fd  [REG-01]
+= engine/ai.js  sha256=2d83892e37da14821cf7bee4b26593081ce41e8e1d78a2d9b2ee31e8a9f56778  [REG-01]
+= engine/cards.js  sha256=a26ebe14b1059e214930fbfe660e7c8cb27b26ce228b6088d607c71f6c77977d  [REG-01]
+= engine/combos.js  sha256=1fb271bde93f5f06941ae7320aeef78dd2096f29a5bb7f45fc0b09de08aa906b  [REG-01]
+= engine/game.js  sha256=87e49f6e41046aa4d57dd29e5d45b0e883980cc05660f4d4f23d2fe5a4055883  [REG-01]
+= engine/rules.js  sha256=f3f8fb2a67271dbb85450af13e1c81fb563e679be1357ecb2c88e8c84c090a67  [REG-01]
+= package.json  sha256=0668a1377105fde119f0f5486417d880537eaa7ec821ded6a9efb9eb7433ebab
+= replay/README.md  sha256=63b00dcfd03530e66fea7e59ab13f170571a84b9afc3f9fefe78db22fbc779d2  [REG-02]
+= replay/REVIEW_SAMPLE.md  sha256=8bf74d8eec6796ded1dc53aa23927f14da689e8488f775fe4f8e8d33c1170422  [REG-02]
+= replay/RULES.md  sha256=173f859ffc15a9fe44f1d63c5d6d64610dd7934b3396392eea3276d7d26e24fe  [REG-02]
+= replay/demo.js  sha256=726c41ad1ee9a764fabfccd6a5f7430fd62117d3ae65e35160183f9cd545356c  [REG-02]
+= replay/engine/ai.js  sha256=6e5778a7d578cff2fa8890314c4de60661187e16359bf364dc5f0d4737170bdb  [REG-02]
+= replay/engine/cards.js  sha256=a26ebe14b1059e214930fbfe660e7c8cb27b26ce228b6088d607c71f6c77977d  [REG-02]
+= replay/engine/combos.js  sha256=1fb271bde93f5f06941ae7320aeef78dd2096f29a5bb7f45fc0b09de08aa906b  [REG-02]
+= replay/engine/game.js  sha256=87e49f6e41046aa4d57dd29e5d45b0e883980cc05660f4d4f23d2fe5a4055883  [REG-02]
+= replay/engine/rules.js  sha256=f3f8fb2a67271dbb85450af13e1c81fb563e679be1357ecb2c88e8c84c090a67  [REG-02]
+= replay/package.json  sha256=34a45c39890ee1d8988270f90d3fd181572f36bee27b33e25770df902bcaa3c2  [REG-02]
+= replay/src/format.js  sha256=9eb49e883771385d72d245a235c79c38435d47aa42dfaa90ef75fb1141e3831e  [REG-02]
+= replay/src/index.js  sha256=cc9b4cdb23f5c8212ebf8dfc9072d3698ae0fcad575b015dcc3f84588e2fe3ff  [REG-02]
+= replay/src/replay.js  sha256=d1fbbdda2ac5dcf8d689ec843845cc557f024441a9401f2f1146208ac6cbfe31  [REG-02]
+= replay/src/review.js  sha256=16b90e104f878b66dc8f26de325094d0a8e1dc76a7952b780dd1fb4c4d48eff5  [REG-02]
+= replay/test/combos.test.js  sha256=0117d4bdc98ab8eaf5216fbb7029118649b335d448149269b49de7af293fcbb7  [REG-02]
+= replay/test/match.test.js  sha256=05a9c015cb6f073f90170e8f75867e6aacabbdfc60d5d34de621841210137b67  [REG-02]
+= replay/test/replay.test.js  sha256=25f771ab8e7b25ab445cbe166f0f9d33962e3f86995c456b5e99f53e7cfa8391  [REG-02]
+= replay/test/review.test.js  sha256=2b2446e1cb81e3c62469f60aa43a38018a2dae2981e003125a5a083b2966bfc2  [REG-02]
+= sample/guandan-replay-20261210-normal.json  sha256=5aa3303f889caa0d69f27c9a1582830157c9c6051090ccdd3ca8d5120ed7d51d
+= serve.js  sha256=87f2edc8f21bc22d0b1ab05666e7d8af0217c0687bfb1869642f112e3a39cbf5  [REG-01]
+= test/ai.test.js  sha256=d02cff1fe21ad04c8de590aeaa09e550cbd22198e0645125de634f45a24ba7d6
+= test/combos.test.js  sha256=0117d4bdc98ab8eaf5216fbb7029118649b335d448149269b49de7af293fcbb7  [REG-01]
+= test/gci10-newgame.test.js  sha256=5a9e0ae0cc8ea4de71ce91176a8e2b8366200ff1eaf9c64098e7836e8b2434f4  [既有测试禁改]
+= test/gci9-serve.test.js  sha256=e23f0928028e27c72bb35768f245e3e76469244e4b26989a523178c7380d070b  [既有测试禁改]
+= test/gci9-ui.test.js  sha256=2868ed5b7eef8fb9d488ef8ded5857933ac2aa6d99e48db05cccbaa9fa749f19  [既有测试禁改]
+= test/match.test.js  sha256=05a9c015cb6f073f90170e8f75867e6aacabbdfc60d5d34de621841210137b67  [REG-01]
+= test/n01.test.js  sha256=d3cfb7754bc824faa063f64889e52b0882b5a12f54011a9f813a0edf8951ccfa  [既有测试禁改]
+= test/replay-file.test.js  sha256=38543d3a70b6774543c14388ba2636e7203e9f49d09fdf39ceb985aefbe823b5  [既有测试禁改]
+= test/serve-root.test.js  sha256=88b000e793bb3fe335bd16f8cc20ee6b2ba7391e2e8ef92abed0caf91995ba1c
+= test/serve.test.js  sha256=9d32f6f08ea31f2dc10aef7f870fec9a15203e3ab0122c2030f7597a2fe7e0e2
+= test/table.test.js  sha256=5b4a9ff904151d8808065413d8affcea3aba9fe840afdb4ca7e645976a5688d1
+= test/ui.test.js  sha256=24f15d1c4cb70cf90c52dcba08ebc97480418f49cef45db8504fc6c637a743f5  [既有测试禁改]
+= web/controller.js  sha256=e0fab0735bc22904744f9678613c1e44c7ec4e98da7075b0a51811769a254252  [REG-01]
+= web/replay-file.js  sha256=e3813c0cbde5ba75fafd4133996846790b2fba6071e84d97f470d2bff7c848d1
+
+REG-01 11/11 全部逐字节不变：True
+REG-02 replay/ 18/18 全部逐字节不变：True
+既有 6 个测试文件一字未改：True

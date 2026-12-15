@@ -16,7 +16,8 @@
 | `packages/guandan-gci9.zip` | 113085 | `82b20a68043ff33166d2a2645e920be51f205bac3f733c90844811ba69728b5f` | 第一期收口：终局下载复盘文件 + 上传文件复盘（47 条测试） |
 | `packages/guandan-gci9-n01.zip` | 115978 | `abc91d8408e0cd6c58e33c655fcc77ec0e8ef0b05020bf0ab0b761dc001d1fa0` | N-01 修复补丁包：完整性字段必填 + E-02（51 条测试） |
 | `packages/guandan-gci9-d01.zip` | 117766 | `b31770e7e19e0e9882ccb2481c1ba82e1b8fd687a72318ebfa623a0eb83d5146` | D-01 根路径修复补丁包：/ → 302 /web/index.html，52 条测试 |
-| `packages/guandan-gci10.zip` | 121178 | `98f46869f9efc777ef1f929febed7d75fa7d5692c914f1cc8a24517f3121dc38` | GCI-10 修复补丁包（当前最终版）：新的一局换新种子，57 条测试 |
+| `packages/guandan-gci10.zip` | 121178 | `98f46869f9efc777ef1f929febed7d75fa7d5692c914f1cc8a24517f3121dc38` | GCI-10 修复补丁包：新的一局换新种子，57 条测试 |
+| `packages/guandan-gci11.zip` | 135399 | `26c83c083123eb308317b9362e37ddc9649a26505d622c90977712b5cf470a5e` | GCI-11 复盘牌局化补丁包（当前最终版）：复盘牌桌 + 文字同屏联动，75 条测试 |
 
 ## 文档
 
@@ -37,6 +38,9 @@
 | `docs/d01-changes.diff` | 1308 | `c233857185f0f3e73570e090246a3188366d67a4fb62ebe5146ae69d466e6d97` | D-01 修复 serve.js 精确 diff |
 | `docs/gci10-results.txt` | 25498 | `14627b19e6e56b208ca0716a6d5ee56eeaeded64bc4a07428d8e59bee8434eb5` | GCI-10 完整测试输出（57/57、42/42、22/22）与复现命令 |
 | `docs/gci10-changes.diff` | 9967 | `bc5a7aac064331c17bc13321d6ba7d5a981dbf547bc663f8de41b74a40babef7` | GCI-10 改动精确 diff（web/app.js + 新增测试） |
+| `docs/gci11-results.txt` | 62085 | `aeeac384e1e82efdb957ceec8230c540d217f8686def52a37fc7d43e0be2d76e` | GCI-11 完整测试输出（75/75、42/42、22/22）与复现命令 |
+| `docs/gci11-changes.diff` | 56861 | `60ab2f49f09c82721a473a8035687052db029cdc1b1cb227f5fb49bc6b81f5ed` | GCI-11 改动精确 diff（web 三文件 + 新增测试，1124 行，可对 GCI-10 包精确重放） |
+| `docs/gci11-bytes.txt` | 5822 | `0540f7bb5a9697796d711dad4eff3a9ea3a4bf905fca1abf4bc3d845fc4a145d` | GCI-11 相对 GCI-10 的 47 文件逐字节清单（1 增 / 3 改 / 43 不变） |
 
 ## 演进关系（口径零回退）
 - `guandan-engine.zip`：阶段0/1 基线，24 条牌例测试全绿。
@@ -45,7 +49,8 @@
 - `guandan-gci9.zip`：客户裁决后补「终局下载复盘文件 → 上传文件复盘」两入口，47 条测试；仅新增/改动 web 层与测试，规则代码与 24 条基线仍字节不变。
 - `guandan-gci9-n01.zip`：修 N-01（完整性字段改为必填并先校验存在性）与 E-02（失败时清空陈旧面板），相对 GCI-9 仅 3 个文件变化、其余 41 个逐字节不变；51 条测试。
 - `guandan-gci9-d01.zip`：修 D-01 根路径（`/`、`/web`、`/web/` 一律 302 跳 `/web/index.html`，不再内部改写），相对 N-01 仅 `serve.js` 与新增 `test/serve-root.test.js` 变化、其余 43 个逐字节不变；52 条测试。
-- `guandan-gci10.zip`：**当前最终版**，修 GCI-10「新的一局重复手牌」：按钮路径生成新种子（`crypto.getRandomValues`，兜底 `Math.random`，1..2147483646 且必与当前局不同）并写回种子输入框与复盘文件 `seed`；手动改输入框则下一次严格按该种子发牌（标记一次性）；初始化仍读输入框当前值，seed=1 断言不受影响。相对 D-01 仅 `web/app.js` 改动与新增 `test/gci10-newgame.test.js`（5 条）、其余 44 个逐字节不变；57 条测试。确定性基座（`makeRng` → `shuffle`）未动。
+- `guandan-gci10.zip`：修 GCI-10「新的一局重复手牌」：按钮路径生成新种子（`crypto.getRandomValues`，兜底 `Math.random`，1..2147483646 且必与当前局不同）并写回种子输入框与复盘文件 `seed`；手动改输入框则下一次严格按该种子发牌（标记一次性）；初始化仍读输入框当前值，seed=1 断言不受影响。相对 D-01 仅 `web/app.js` 改动与新增 `test/gci10-newgame.test.js`（5 条）、其余 44 个逐字节不变；57 条测试。确定性基座（`makeRng` → `shuffle`）未动。
+- `guandan-gci11.zip`：**当前最终版**，GCI-11「复盘交互牌局化」：文件复盘由两块纯文本改为**牌桌 + 文字同屏联动**——独立复盘牌桌（`rp-` 前缀，不复用实时对局 `#seat-*`）四家就位、桌面与手牌画真实牌面并标注牌型 / 待压手 / 过牌、本步打出的牌按与上一帧差集高亮、点评按 `comments[].seq` 精确联动当前帧且备选可点选对比、上一处 / 下一处点评跳转与帧进度条、终局摊牌结构化；原帧文本与整副 Markdown 保留为可折叠「文字详情」（`max-height:0` 折叠，不用 `hidden`/`display:none`，内容照写 DOM）。god 视角默认关闭。相对 GCI-10 仅 `web/app.js`（+261 行，仅 4 行被替换）、`web/index.html`（+46 行）、`web/styles.css`（纯追加 43 行）改动与新增 `test/gci11-replay-table.test.js`（18 条 / 669 行）、其余 43 个逐字节不变；75 条测试。`engine/*`、`RULES.md`、`web/controller.js`、`replay/` 18 文件与既有 6 个测试文件均逐字节未改；派生数据全部在 `web/` 层计算，回放与点评仍同输入可复现。
 
 ## 待裁决（不阻塞归档，影响文档标注与上线前对齐）
 GCI-8 复核发现 6 条口径中 2 条与 2022《竞技掼蛋竞赛规则（试行）》原文有出入：
@@ -62,6 +67,7 @@ GCI-8 复核发现 6 条口径中 2 条与 2022《竞技掼蛋竞赛规则（试
 - **REG 门禁口径**：`serve.js` 保留在 `verify-ui08.mjs` 的禁止改动清单内，不削弱门禁；本轮授权改动通过把 REG 基线推进到本归档包解决。后续复验须以 `main` 当前归档包为基线，否则 REG-01 会误报。
 - **GCI-7 出口判定仍为「通过（第一期内部验收）」**；D-01 代码层已收口，浏览器实际交互手感仍待客户点一遍确认。
 - GCI-10（客户试玩反馈 2026-12-14：点「新的一局」手牌与上一局完全一样）：项目经理独立核收通过——zip SHA-256 与会话产物一致；相对 D-01 逐字节比对仅 `web/app.js` 改动 + 新增 `test/gci10-newgame.test.js`、其余 44 文件不变；解压实跑 `npm test` **57/57**、`replay` **42/42**、逐字复跑 `verify-ui08.mjs` **22/22 PASS, 0 FAIL**（REG 基线按既定口径推进到 D-01 归档包，脚本未改一字；用旧 stage2-3 基线时 REG-01 对 `serve.js` 误报 1 项，属基线未刷新，非产品缺陷）。禁改清单全部未动，确定性基座保持。
-- 仍挂起（不阻塞关期）：D-03 `chooseCombo` 的 `rng = Math.random` 默认值、口径 3/5 裁决、合规边界、第二期单页一键闭环；GCI-11 复盘「牌局 + 文字」同屏、GCI-12 牌桌交互打磨已登记待排。
+- GCI-11（客户 2026-12-15 确认「新一局可以了」后提出：复盘纯文字不直观，要用牌局方式复盘）：项目经理独立核收通过——zip SHA-256 `26c83c08…` 与 135399 字节 / 47 文件均与会话产物一致；相对 GCI-10 逐文件 SHA-256 比对为 **3 改（`web/app.js`、`web/index.html`、`web/styles.css`）+ 1 增（`test/gci11-replay-table.test.js`）+ 43 逐字节不变 + 0 删除**，`docs/gci11-bytes.txt` 47 条清单逐条实算吻合（不符 0）；把 `docs/gci11-changes.diff` 打到 GCI-10 包后与交付包 47 文件逐字节相同（diff 精确可重放）。全新目录实跑 `npm test` **75/75**、`replay` **42/42**、逐字复跑 `verify-ui08.mjs` **22/22 PASS, 0 FAIL**（REG-01 11/11、REG-02 18/18、UI-06 14/14、UI-08 C-15/C-16 均拒、EXIT-06 未扩范围；脚本 `cmp` 确认一字未改，REG 基线沿用 D-01/GCI-10 推进口径）；`demo.js` 八副过 A 与 `demo-replay-file.js`（校验和 `29e3f3eb`、127 帧 / 15 圈 / 182 点评）冒烟数值未变。代码走查：god 默认关闭、折叠用 `max-height:0` 不用 `hidden`、GCI-10 种子逻辑与对局路径 `render()/startGame()/newGame()` 未动、新交互属性式绑定并对 `closest` 做能力检测降级。桌面归档已刷新为 GCI-11 版并在桌面目录实跑 75/75。
+- 仍挂起（不阻塞关期）：D-03 `chooseCombo` 的 `rng = Math.random` 默认值、口径 3/5 裁决、合规边界、第二期单页一键闭环；GCI-12 牌桌交互打磨待客户给出具体问题清单后拆解。
 
 来源：HiFox 任务 GCI-2 会话产物；归档分支 `hifox-agent/xiang-mu-jing-li/GCI-2`。
